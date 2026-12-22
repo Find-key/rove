@@ -1,0 +1,28 @@
+# AGENTS.md — Rove Development Guidelines
+
+在编写或修改本仓库任何代码前，先阅读 `SPEC.md`，并严格遵守以下约束。
+
+## 1. 架构红线
+
+- **禁止引入重型 Agent 框架**：不得引入 LangChain、LangGraph、LlamaIndex、CrewAI、AutoGen 等；核心循环必须在 `agent/loop.py` 中手写。
+- **禁止任意命令执行能力**：严禁添加 `run_shell`、`exec`、`eval` 或 `subprocess` 透传类工具。
+- **禁止绕过策略护栏**：所有工具调用必须经过 `policy/guard.py`，不得在循环或 CLI 中直接调用 `tool.execute()`。
+- **禁止泄露凭据**：任何日志、终端输出、报错消息或 trace JSONL 中不得出现明文 `ROVE_API_KEY`。
+- **严格隔离外部 SDK**：除 `llm/openai_compat.py` 外，禁止其他模块 import `openai`。
+- **禁止提前实现未来阶段**：当前仅实现 Phase 1，不要顺手创建或编写 `mcp/`、`storage/`、`playbooks/`、`evals/` 或任何 Windows Sysmon 解析逻辑。
+
+## 2. 编码与跨平台规范
+
+- Python `>= 3.12`，所有公共函数与数据模型使用现代类型注解（`list[str]`、`str | None`），数据契约使用 `pydantic` v2。
+- 最小依赖原则：引入 `openai`、`pydantic`、`pytest` 之外的新包前，必须先说明理由并征得确认。
+- 本地路径一律使用 `pathlib.Path`，目录边界判定一律使用 `resolve()` + `is_relative_to()`。
+- 所有文本文件与 JSONL 读写一律显式指定 `encoding="utf-8"`。
+- 禁止空 `except: pass` 静默吞错；异常须转化为明确报错或结构化工具错误。
+- 单文件尽量控制在 300 行以内，避免把 CLI、编排逻辑与工具实现堆进同一文件。
+
+## 3. 测试与交付流程
+
+- **离线可测**：所有单元测试不得依赖真实网络或真实 API Key，LLM 交互统一通过实现 `LLMClient` Protocol 的 Mock 类完成。
+- **跨平台单测兼容**：若某测试涉及创建符号链接，在当前 OS 无权限时使用 `pytest.skip(...)` 明确说明原因（WSL 下应正常执行并通过）。
+- **原子任务推进**：每次只完成用户指定的单个任务；改动 `config.py`、`tools/`、`policy/`、`agent/` 或 `trace/` 时同步补充/更新对应测试。
+- **交付自检**：结束前运行 `uv run pytest`，汇报修改文件清单、运行命令与通过结果。
