@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rove"
+version = "0.1.0"
+description = "Generic, read-only, auditable CLI agent core for security investigation and system triage."
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2",
+    "openai",
+]
+
+[project.scripts]
+rove = "rove.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rove"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
