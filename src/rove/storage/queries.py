@@ -10,7 +10,13 @@ from typing import Any
 from rove.storage.db import RoveDatabase, StorageError
 from rove.storage.process_tree import build_process_tree
 
-__all__ = ["build_process_tree", "lookup_ioc_offline", "query_alerts", "query_events"]
+__all__ = [
+    "build_process_tree",
+    "get_alert_by_id",
+    "lookup_ioc_offline",
+    "query_alerts",
+    "query_events",
+]
 
 _SEVERITY_ORDER_SQL = (
     "CASE LOWER(severity) "
@@ -47,6 +53,24 @@ def _row_to_alert(row: sqlite3.Row) -> dict[str, Any]:
     except json.JSONDecodeError:
         item["tags"] = []
     return item
+
+
+def get_alert_by_id(db: RoveDatabase, alert_id: str) -> dict[str, Any] | None:
+    """按 alert_id 参数化精确查询单条告警，未命中返回 None。"""
+    cleaned = alert_id.strip()
+    if not cleaned:
+        return None
+    try:
+        with closing(_open_readonly(db)) as conn:
+            row = conn.execute(
+                "SELECT alert_id, ts, os, host, rule_id, rule_title, severity, status, "
+                "tags_json, process_guid, image, command_line, dest_ip, raw_json "
+                "FROM alerts WHERE alert_id = ? LIMIT 1",
+                (cleaned,),
+            ).fetchone()
+    except sqlite3.Error as exc:
+        raise StorageError(f"查询单条告警失败：{exc}") from exc
+    return None if row is None else _row_to_alert(row)
 
 
 def query_alerts(

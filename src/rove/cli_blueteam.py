@@ -1,0 +1,136 @@
+"""Phase 2 CLI 扩展命令：rove ingest 与 rove triage。"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+from rove.agent.loop import AgentLoop
+from rove.config import DEFAULT_DB_PATH, ConfigError, RoveConfig, load_config, parse_env_file
+from rove.llm.base import LLMError
+from rove.playbooks import PlaybookError, build_triage_prompt, get_playbook
+from rove.storage import (
+    IngestStats,
+    RoveDatabase,
+    StorageError,
+    get_alert_by_id,
+    ingest_alerts,
+    ingest_events,
+    ingest_iocs,
+)
+
+LoopBuilder = Callable[..., AgentLoop]
+
+
+def resolve_db_path(raw_db: str | None) -> Path:
+    """按 --db > 进程环境变量 > .env > 默认值解析 SQLite 路径（不要求必填 API Key）。"""
+    base_dir = Path.cwd().resolve()
+    if raw_db is not None:
+        stripped = raw_db.strip()
+        if not stripped:
+            raise ConfigError("ROVE_DB_PATH 不能为空。")
+        path = Path(stripped).expanduser()
+        return (base_dir / path).resolve() if not path.is_absolute() else path.resolve()
+
+    merged = parse_env_file(base_dir / ".env")
+    merged.update(os.environ)
+    raw = merged.get("ROVE_DB_PATH", DEFAULT_DB_PATH).strip()
+    if not raw:
+        raise ConfigError("ROVE_DB_PATH 不能为空。")
+    path = Path(raw).expanduser()
+    return (base_dir / path).resolve() if not path.is_absolute() else path.resolve()
+
+
+def register_blueteam_subparsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """向根解析器注册 Phase 2 的 ingest 与 triage 子命令。"""
+    ingest_parser = subparsers.add_parser("ingest", help="导入离线 Sysmon 事件、告警或 IOC JSON/JSONL。")
+    ingest_parser.add_argument("--events", default=None, help="Sysmon 事件 JSON/JSONL 文件路径。")
+    ingest_parser.add_argument("--alerts", default=None, help="Zircolite/Sigma 告警 JSON/JSONL 文件路径。")
+    ingest_parser.add_argument("--iocs", default=None, help="离线 IOC JSON/JSONL 文件路径。")
+    ingest_parser.add_argument("--db", default=None, help="覆盖目标 SQLite 数据库路径。")
+
+    triage_parser = subparsers.add_parser("triage", help="针对指定 alert_id 执行一键只读研判。")
+    triage_parser.add_argument("alert_id", help="要研判的告警 ID。")
+    triage_parser.add_argument("--db", default=None, help="覆盖离线研判 SQLite 数据库路径。")
+    triage_parser.add_argument("--playbook", default="alert_triage", help="排查剧本名称（默认 alert_triage）。")
+    triage_parser.add_argument("--max-steps", type=int, default=None, help="覆盖最大工具调用轮数（正整数）。")
+    triage_parser.add_argument("--workspace", default=None, help="覆盖只读工作区根目录。")
+
+
+def _print_ingest_stats(label: str, stats: IngestStats) -> None:
+    print(f"[{label}] imported={stats.imported} skipped={stats.skipped} failed={stats.failed}")
+    for err in stats.errors[:5]:
+        print(f"  - {err}", file=sys.stderr)
+    if len(stats.errors) > 5:
+        print(f"  - ... 其余 {len(stats.errors) - 5} 条错误已省略", file=sys.stderr)
+
+
+def cmd_ingest(
+    events_path: str | None,
+    alerts_path: str | None,
+    iocs_path: str | None,
+    db_arg: str | None,
+) -> int:
+    """执行离线 JSON/JSONL 数据导入并输出统计结果。"""
+    if not any((events_path, alerts_path, iocs_path)):
+        print("参数错误：至少需要指定 --events、--alerts 或 --iocs 之一。", file=sys.stderr)
+        return 1
+    try:
+        db = RoveDatabase(resolve_db_path(db_arg))
+        print(f"db_path: {db.db_path}")
+        if events_path:
+            _print_ingest_stats("events", ingest_events(db, Path(events_path)))
+        if alerts_path:
+            _print_ingest_stats("alerts", ingest_alerts(db, Path(alerts_path)))
+        if iocs_path:
+            _print_ingest_stats("iocs", ingest_iocs(db, Path(iocs_path)))
+    except (ConfigError, StorageError) as exc:
+        print(f"导入失败：{exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_triage(
+    alert_id: str,
+    *,
+    db_arg: str | None,
+    playbook_name: str,
+    max_steps_arg: int | None,
+    workspace_arg: str | None,
+    loop_builder: LoopBuilder,
+    workspace_resolver: Callable[[RoveConfig, str | None], Path],
+) -> int:
+    """读取指定告警并按排查剧本执行只读研判闭环。"""
+    if max_steps_arg is not None and max_steps_arg <= 0:
+        print("参数错误：--max-steps 必须为正整数（>= 1）。", file=sys.stderr)
+        return 1
+    try:
+        config = load_config()
+        workspace = workspace_resolver(config, workspace_arg)
+        db_path = config.db_path if db_arg is None else resolve_db_path(db_arg)
+        playbook = get_playbook(playbook_name)
+        alert = get_alert_by_id(RoveDatabase(db_path), alert_id)
+        if alert is None:
+            print(f"未找到指定告警：{alert_id}", file=sys.stderr)
+            return 1
+        step_limit = config.max_steps if max_steps_arg is None else max_steps_arg
+        loop = loop_builder(
+            config,
+            workspace=workspace,
+            max_steps=step_limit,
+            db_path=db_path,
+            force_blueteam=True,
+            playbook_name=playbook.name,
+        )
+        result = loop.run(build_triage_prompt(alert, playbook))
+    except (ConfigError, PlaybookError, StorageError, LLMError, ValueError) as exc:
+        print(f"研判失败：{exc}", file=sys.stderr)
+        return 1
+
+    print(result.answer)
+    print(f"\nstopped_reason: {result.stopped_reason}")
+    print(f"run_id: {result.run_id}")
+    return 0

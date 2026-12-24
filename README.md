@@ -2,13 +2,14 @@
 
 面向安全调查与系统排查的按需运行 CLI Agent（Python `>= 3.12`）。
 
-当前已完成 **Phase 1（通用 Agent 核心）**：无重型框架、默认只读、策略护栏统一收口、全过程 JSONL 可审计；后续 **Phase 2** 将在此底座上扩展 Windows Sysmon 离线告警研判能力（详见 [SPEC.md](./SPEC.md)）。
+当前已完成 **Phase 1（通用 Agent 核心）** 与 **Phase 2（Windows 终端蓝队离线告警研判）**：无重型框架、默认只读、策略护栏统一收口、标准库 `sqlite3` 离线存储与参数化查询、全过程 JSONL 可审计（详见 [SPEC.md](./SPEC.md)）。
 
 ## 核心安全边界
 
-- **默认只读、无 Shell**：Phase 1 仅提供 `list_dir`、`read_file`、`system_info` 三个内置只读工具，严禁 `run_shell` 等任意命令执行能力。
+- **默认只读、无 Shell**：提供 `list_dir`、`read_file`、`system_info` 以及 Phase 2 蓝队工具 `list_alerts`、`get_process_tree`、`query_events`、`lookup_ioc`，严禁 `run_shell` 与处置写操作。
 - **单一策略收口**：所有工具调用必经 `PolicyGuard`，统一执行只读拦截、`resolve() + is_relative_to()` 路径沙箱（阻断 `..` 与符号链接逃逸）、超时控制与超长截断。
-- **防间接提示词注入**：工具返回内容统一包裹 `<tool_output name="..." trust="untrusted">...</tool_output>` 并中和正文伪造闭合标签；空结果强制附带查询范围说明。
+- **参数化查询与纯离线情报**：SQLite 查询一律使用 `?` 占位符且以只读模式打开（不开放自由 SQL）；`lookup_ioc` 仅查本地离线库，禁止外网请求；日志中 Windows 路径字符串不接触本机文件系统。
+- **防间接提示词注入**：工具输出与告警上下文统一包裹 `<tool_output name="..." trust="untrusted">...</tool_output>` 并中和正文伪造闭合标签；空结果与未命中强制附带范围说明。
 - **凭据脱敏与审计留痕**：进程环境变量优先级高于 `.env`；终端、异常与 `<ROVE_TRACE_DIR>/<run_id>.jsonl` 轨迹均不落盘明文 `ROVE_API_KEY`。
 
 ## 快速开始
@@ -35,6 +36,7 @@ cp .env.example .env
 | `ROVE_MAX_STEPS` | 否 | `8` | 单次最大工具调用轮数（正整数） |
 | `ROVE_TRACE_DIR` | 否 | `./.rove/traces` | JSONL 轨迹目录 |
 | `ROVE_WORKSPACE` | 否 | 当前工作目录 | 只读文件工具允许访问的根目录 |
+| `ROVE_DB_PATH` | 否 | `./.rove/rove.db` | Phase 2 本地 SQLite 离线研判库路径 |
 
 校验配置并确认密钥脱敏输出：
 
@@ -48,8 +50,14 @@ uv run rove config check
 # 校验配置（脱敏打印）
 uv run rove config check
 
-# 执行单次排查任务
-uv run rove ask "先列出当前目录，再读取 SPEC.md，总结 Phase 1 的 3 条安全限制" [--max-steps N] [--workspace PATH]
+# 执行单次排查任务（可选挂载离线库与排查剧本）
+uv run rove ask "先列出当前目录，再读取 SPEC.md，总结 Phase 1 的 3 条安全限制" [--max-steps N] [--workspace PATH] [--db PATH] [--playbook NAME]
+
+# 导入离线 Sysmon / Zircolite / IOC JSON 或 JSONL（无需 API Key）
+uv run rove ingest --events <sysmon.jsonl> --alerts <alerts.json> --iocs <iocs.jsonl> [--db PATH]
+
+# 按排查剧本一键只读研判指定告警
+uv run rove triage <alert_id> [--db PATH] [--playbook alert_triage] [--max-steps N]
 
 # 进入多轮交互模式（支持 /exit、/reset、/trace）
 uv run rove repl [--workspace PATH]

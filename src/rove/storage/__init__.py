@@ -11,6 +11,7 @@ from rove.storage.db import (
 from rove.storage.ingest import ingest_alerts, ingest_events, ingest_iocs
 from rove.storage.queries import (
     build_process_tree,
+    get_alert_by_id,
     lookup_ioc_offline,
     query_alerts,
     query_events,
@@ -24,6 +25,7 @@ __all__ = [
     "RoveDatabase",
     "StorageError",
     "build_process_tree",
+    "get_alert_by_id",
     "ingest_alerts",
     "ingest_events",
     "ingest_iocs",
