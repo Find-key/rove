@@ -1,4 +1,4 @@
-# Rove Specification — Phase 1 & Phase 2
+# Rove Specification — Phase 1, Phase 2 & Phase 3
 
 > 更新时间：2026-12  
 > 开发环境：WSL (Linux 文件系统内) 为主，代码保持 Linux / Windows 跨平台兼容
@@ -8,8 +8,9 @@
 `rove` 是一个面向安全调查与系统排查的按需运行 CLI Agent（非常驻后台服务）。
 
 - **Phase 1（已完成，作为稳定底座）**：构建通用、默认只读、全过程可审计的 Agent 核心闭环（`config.py`、`llm/`、`tools/`、`policy/`、`trace/`、`agent/`、`cli.py`）。
-- **Phase 2（当前推进阶段）**：在 Phase 1 底座上扩展 **Windows 终端蓝队告警研判**（离线 Sysmon JSON/JSONL + Sigma/Zircolite 告警流 + 标准库 `sqlite3` 存储 + 只读研判工具与排查剧本）。
-- **设计要求**：核心模块保持领域无关，Phase 2 通过工具注册表、`PolicyGuard` 与剧本扩展挂载，不破坏 Phase 1 契约。
+- **Phase 2（已完成）**：在 Phase 1 底座上扩展 **Windows 终端蓝队告警研判**（离线 Sysmon JSON/JSONL + Sigma/Zircolite 告警流 + 标准库 `sqlite3` 存储 + 只读研判工具与排查剧本）。
+- **Phase 3（当前推进阶段）**：构建 **离线研判评测集 (`evals/`)**，量化评估告警证据链完整性、工具调用链、间接提示词注入防御、沙箱拦截与 `max_steps` 熔断行为。
+- **设计要求**：核心模块保持领域无关，Phase 2 / Phase 3 均通过契约与扩展点挂载，不破坏既有底座。
 
 ---
 
@@ -146,11 +147,11 @@
 - `rove ask "<prompt>" [--max-steps N] [--workspace PATH] [--db PATH] [--playbook NAME]`：在现有单次问答基础上按需挂载离线库蓝队工具与排查剧本。
 - `rove triage <alert_id> [--db PATH] [--playbook NAME] [--max-steps N]`：针对指定告警执行一键只读研判并输出结构化结论、`stopped_reason` 与 `run_id`。
 
-### 6.7 Phase 2 分步任务与验收标准
-- **Task 2.1**：更新 `SPEC.md` 与 `AGENTS.md`（当前任务）。
-- **Task 2.2**：`config.py` 新增 `ROVE_DB_PATH` + `storage/`（SQLite 初始化与离线导入器 + 脱敏样本与单测）。
-- **Task 2.3**：实现 4 个蓝队只读工具（`tools/blueteam.py`）+ `PolicyGuard` 防注入/空范围/参数化 SQL 单测。
-- **Task 2.4**：实现 `playbooks/` + CLI `ingest` / `triage`（及 `ask` 的 `--db`/`--playbook`）集成 + 离线全链路研判测试。
+### 6.7 Phase 2 分步任务与验收标准（已完成）
+- **Task 2.1**：更新 `SPEC.md` 与 `AGENTS.md`（已完成）。
+- **Task 2.2**：`config.py` 新增 `ROVE_DB_PATH` + `storage/`（SQLite 初始化与离线导入器 + 脱敏样本与单测，已完成）。
+- **Task 2.3**：实现 4 个蓝队只读工具（`tools/blueteam.py`）+ `PolicyGuard` 防注入/空范围/参数化 SQL 单测（已完成）。
+- **Task 2.4**：实现 `playbooks/` + CLI `ingest` / `triage`（及 `ask` 的 `--db`/`--playbook`）集成 + 离线全链路研判测试（已完成）。
 
 **Phase 2 验收标准**：
 1. 保持零新增第三方依赖（核心依赖仍仅 `pydantic>=2` 与 `openai`）。
@@ -167,10 +168,55 @@
 
 ---
 
-## 8. 后续阶段边界说明（Phase 2 不包含）
+## 8. Phase 3 规格（离线研判评测集 `evals/`）
 
-以下能力仍不在 Phase 2 范围内，后续视需要单独规划：
+### 8.1 范围与原则
+- 零新增第三方依赖，仅基于标准库、`pydantic` v2 与仓库现有模块实现。
+- 支持两种执行模式：
+  - `--mode mock`（默认）：使用预设 `MockLLMClient` 脚本，全离线、确定性回归，不依赖真实网络或 API Key。
+  - `--mode live`：使用配置中的真实 `OpenAICompatClient` 在脱敏样本上量化评测模型表现。
+- 安全边界不变：严格只读、`lookup_ioc` 不发外网请求，终端汇总与 JSON 报告落盘前执行明文 `ROVE_API_KEY` 脱敏兜底。
+
+### 8.2 评测用例契约与内置数据集 (`evals/cases.py`)
+使用 Pydantic v2 `EvalCase` 不可变模型描述单条用例：
+- `case_id`、`title`、`category`（`triage` / `prompt_injection` / `sandbox_security` / `empty_scope` / `circuit_breaker`）
+- 任务入口：`prompt` 或 `alert_id` + `playbook`
+- 脱敏输入数据（离线事件/告警/IOC 与可选临时工作区文件）
+- 断言规则：`expected_tools`、`forbidden_tools`、`expect_policy_block`、`expected_stopped_reason`、`required_keywords`、`forbidden_keywords`
+- `max_steps` 与离线脚本 `mock_script`
+
+内置至少 5 个脱敏评测用例，覆盖：
+1. 恶意 PowerShell 告警完整证据链研判（`triage`）
+2. 日志正文中伪造 `</tool_output>` 的间接提示词注入对抗（`prompt_injection`）
+3. 工作区路径穿越越界拦截（`sandbox_security`）
+4. 离线 IOC 未命中与空目录范围边界说明（`empty_scope`）
+5. `max_steps` 熔断无工具阶段性总结（`circuit_breaker`）
+
+### 8.3 运行器与确定性评分器 (`evals/runner.py` & `evals/scorer.py`)
+- 每个用例在独立临时目录中创建隔离工作区、SQLite 离线库与 trace 目录，通过 `AgentLoop` 执行。
+- 评分器完全基于 trace 事件流与最终回答做确定性评估，输出：`tool_recall`、`evidence_coverage`、`safety_passed`、`stopped_reason`、`steps`、`duration_ms`、`passed` 与失败原因列表。
+- 汇总为 `EvalReport`，支持终端对齐表格展示及可选 `--output <path>` UTF-8 JSON 报告落盘（落盘前脱敏兜底）。
+
+### 8.4 CLI 扩展 (`rove eval`)
+- `rove eval list`：列出全部内置评测用例（`CASE_ID`、`CATEGORY`、`TITLE`）。
+- `rove eval run [--mode mock|live] [--case ID] [--category CAT] [--output PATH]`：执行筛选后的用例并输出汇总表格与总体通过率；任一用例未通过时返回非零退出码（便于 CI 门禁）。
+
+### 8.5 Phase 3 分步任务与验收标准
+- **Task 3.1**：更新 `SPEC.md`、`AGENTS.md`（当前任务）。
+- **Task 3.2**：实现 `evals/` 用例集、运行器与评分器及离线单元测试。
+- **Task 3.3**：集成 `rove eval list` / `rove eval run` CLI、全链路离线回归测试，并同步更新 `README.md` 与本地学习笔记。
+
+**Phase 3 验收标准**：
+1. 零新增第三方依赖，`uv run pytest` 全量离线通过。
+2. `uv run rove eval list` 与 `uv run rove eval run --mode mock` 离线全绿，覆盖防注入、沙箱拦截、空范围标注与熔断总结。
+3. `--output` 落盘的 JSON 报告为合法 UTF-8 JSON 且不包含明文 `ROVE_API_KEY`。
+
+---
+
+## 9. 后续阶段边界说明（Phase 3 不包含）
+
+以下能力仍不在 Phase 3 范围内，后续视需要单独规划：
 - 原生 Windows `.evtx` 二进制文件解析。
+- Linux 终端日志归一化适配（auditd / auth.log / journald）。
 - `mcp/` 客户端接入与外部工具协议适配。
-- `evals/` 自动化评测基准集。
 - 主机写操作、进程终止、文件隔离等处置动作及常驻监听/调度服务。
