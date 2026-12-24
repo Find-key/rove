@@ -1,6 +1,18 @@
 """Rove Phase 1 工具契约、注册表与内置只读工具。"""
 
 from rove.tools.base import Tool, ToolContext, ToolOutput
+from rove.tools.blueteam import (
+    GetProcessTreeInput,
+    GetProcessTreeTool,
+    ListAlertsInput,
+    ListAlertsTool,
+    LookupIOCInput,
+    LookupIOCTool,
+    QueryEventsInput,
+    QueryEventsTool,
+    create_blueteam_registry,
+    register_blueteam_tools,
+)
 from rove.tools.builtins import (
     ListDirInput,
     ListDirTool,
@@ -13,8 +25,16 @@ from rove.tools.builtins import (
 from rove.tools.registry import ToolRegistrationError, ToolRegistry
 
 __all__ = [
+    "GetProcessTreeInput",
+    "GetProcessTreeTool",
+    "ListAlertsInput",
+    "ListAlertsTool",
     "ListDirInput",
     "ListDirTool",
+    "LookupIOCInput",
+    "LookupIOCTool",
+    "QueryEventsInput",
+    "QueryEventsTool",
     "ReadFileInput",
     "ReadFileTool",
     "SystemInfoInput",
@@ -24,5 +44,7 @@ __all__ = [
     "ToolOutput",
     "ToolRegistrationError",
     "ToolRegistry",
+    "create_blueteam_registry",
     "create_default_registry",
+    "register_blueteam_tools",
 ]

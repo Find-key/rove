@@ -9,6 +9,12 @@ from rove.storage.db import (
     StorageError,
 )
 from rove.storage.ingest import ingest_alerts, ingest_events, ingest_iocs
+from rove.storage.queries import (
+    build_process_tree,
+    lookup_ioc_offline,
+    query_alerts,
+    query_events,
+)
 
 __all__ = [
     "AlertRecord",
@@ -17,7 +23,11 @@ __all__ = [
     "IngestStats",
     "RoveDatabase",
     "StorageError",
+    "build_process_tree",
     "ingest_alerts",
     "ingest_events",
     "ingest_iocs",
+    "lookup_ioc_offline",
+    "query_alerts",
+    "query_events",
 ]
