@@ -1,4 +1,4 @@
-# Rove Specification — Phase 1 (Generic Agent Core)
+# Rove Specification — Phase 1 & Phase 2
 
 > 更新时间：2026-12  
 > 开发环境：WSL (Linux 文件系统内) 为主，代码保持 Linux / Windows 跨平台兼容
@@ -7,9 +7,9 @@
 
 `rove` 是一个面向安全调查与系统排查的按需运行 CLI Agent（非常驻后台服务）。
 
-- **Phase 1（当前实现范围）**：只构建通用、默认只读、全过程可审计的 Agent 核心闭环。
-- **不包含**：日志入库、Sigma/EVTX 解析、Windows Sysmon 适配、MCP 客户端、写操作/处置动作、常驻监听或调度。
-- **设计要求**：核心模块保持领域无关，只通过契约预留扩展点，供 Phase 2（Windows Sysmon 蓝队告警研判）直接挂载新工具与剧本。
+- **Phase 1（已完成，作为稳定底座）**：构建通用、默认只读、全过程可审计的 Agent 核心闭环（`config.py`、`llm/`、`tools/`、`policy/`、`trace/`、`agent/`、`cli.py`）。
+- **Phase 2（当前推进阶段）**：在 Phase 1 底座上扩展 **Windows 终端蓝队告警研判**（离线 Sysmon JSON/JSONL + Sigma/Zircolite 告警流 + 标准库 `sqlite3` 存储 + 只读研判工具与排查剧本）。
+- **设计要求**：核心模块保持领域无关，Phase 2 通过工具注册表、`PolicyGuard` 与剧本扩展挂载，不破坏 Phase 1 契约。
 
 ---
 
@@ -99,10 +99,63 @@
 
 ---
 
-## 6. 后续阶段边界说明（Phase 1 不实现）
+## 6. Phase 2 规格（Windows 终端蓝队告警研判）
 
-Phase 2 将面向 **Windows 终端蓝队告警研判**（离线 Sysmon + Sigma / Zircolite 告警流），引入平台无关的归一化 SQLite/DuckDB `events` 与 `alerts` 表（保留 `process_guid` / `parent_guid`、`os`、`raw_json` 字段以便后续兼容 Linux），并新增 `list_alerts`、`get_process_tree`、`query_events`（参数化查询，不开放自由 SQL）和 `lookup_ioc` 等只读工具与 `playbooks/` 排查剧本。
-- 注意区分：**Phase 2 日志里的 Windows 路径字符串（如 `C:\Windows\...`）属于不可信数据字段**，不经由本地 `workspace` 文件工具打开。
+### 6.1 范围与安全边界
+- 面向**离线 Windows Sysmon（JSON / JSONL）**与 **Sigma / Zircolite 告警流（JSON / JSONL）**，以及离线 IOC 清单（JSON / JSONL）。
+- 本地存储采用 Python 标准库 **`sqlite3`**，**零新增第三方依赖**（不引入 DuckDB、`python-evtx` 等外部包）。
+- 严格保持只读研判：不包含写操作/处置动作、不包含原生 `.evtx` 二进制解析（留待后续扩展）、不包含 `mcp/` 与 `evals/`。
+- **不可信数据边界**：日志/告警中的 Windows 路径字符串（如 `C:\Windows\System32\cmd.exe`）、命令行、IP、域名、哈希均属于**不可信数据字段**；所有蓝队工具必须声明 `path_fields = ()`，严禁经由本地 `workspace` 文件工具打开；所有查询结果必须经由 `PolicyGuard` 用 `<tool_output trust="untrusted">...</tool_output>` 包裹并中和正文中伪造的 `</tool_output>` 闭合标签。
+
+### 6.2 配置扩展 (`config.py`)
+新增可选环境变量（保留 Phase 1 全部 6 个变量不变）：
+
+| 变量名 | 必填 | 默认值 | 说明 |
+|---|---|---|---|
+| `ROVE_DB_PATH` | 否 | `./.rove/rove.db` | Phase 2 本地 SQLite 离线研判库路径（使用 `Path.expanduser().resolve()` 规范化） |
+
+### 6.3 存储与离线入库契约 (`storage/db.py` & `storage/ingest.py`)
+- 单文件 `sqlite3` 数据库；所有读写与查询**必须使用参数化占位符（`?`）**，严禁字符串拼接用户输入 SQL。
+- 所有 JSON/JSONL 文本读取显式指定 `encoding="utf-8"`，导入结果返回 `imported` / `skipped` / `failed` 计数，损坏行不得静默吞错。
+- 归一化 3 张表（保留 `os`、`process_guid` / `parent_guid`、`raw_json` 字段以便后续兼容 Linux）：
+  1. `events`：`id`、`event_uid`（`UNIQUE`，支持幂等去重）、`ts`、`os`、`host`、`source`、`event_id`、`user_name`、`image`、`command_line`、`process_id`、`process_guid`、`parent_image`、`parent_command_line`、`parent_guid`、`target_filename`、`dest_ip`、`dest_port`、`dns_query`、`hashes`、`raw_json`；并在 `ts`、`host`、`event_id`、`process_guid`、`parent_guid` 上建立索引。
+  2. `alerts`：`id`、`alert_id`（`UNIQUE`）、`ts`、`os`、`host`、`rule_id`、`rule_title`、`severity`、`status`、`tags_json`、`process_guid`、`image`、`command_line`、`dest_ip`、`raw_json`。
+  3. `iocs`：`id`、`indicator`（`UNIQUE`）、`ioc_type`（`sha256` / `md5` / `sha1` / `ip` / `domain` / `url`）、`threat_label`、`confidence`、`source`、`raw_json`。
+- 导入器兼容范围：
+  - **Sysmon JSON / JSONL**：兼容平铺字段与 Winlogbeat / `EventData` 嵌套结构。
+  - **Zircolite / Sigma JSON / JSONL**：支持展开 Zircolite `matches` 列表以及平铺告警对象。
+  - **离线 IOC JSON / JSONL**：支持常见字段归一化并校验 `ioc_type`。
+
+### 6.4 蓝队只读工具 (`tools/blueteam.py`)
+全部工具必须声明 `read_only = True`、`path_fields = ()`，并通过 `ToolRegistry` 注册、`PolicyGuard` 统一收口执行：
+1. `list_alerts(severity=None, host=None, status=None, keyword=None, limit=50)`：按条件列出告警摘要；结果为空时显式说明查询过滤条件与范围。
+2. `get_process_tree(process_guid=None, host=None, process_id=None, max_depth=6, max_nodes=100)`：向上追溯父进程链、向下展开子进程树，必须具备**成环检测**与节点数量上限（`max_nodes`），并附带关联的网络、文件与 DNS 行为摘要。
+3. `query_events(host=None, event_id=None, process_guid=None, image_contains=None, cmdline_contains=None, dest_ip=None, start_ts=None, end_ts=None, limit=50)`：严格参数化条件查询，**不开放自由 SQL**；空结果显式标注查询条件与范围。
+4. `lookup_ioc(indicator, ioc_type=None)`：纯本地离线查询 `iocs` 表并统计 `events` / `alerts` 中的关联命中数，**禁止发起任何外网请求**；未命中时显式说明“仅本地离线库未命中，不等同于确认安全”。
+
+### 6.5 排查剧本 (`playbooks/`)
+- 提供轻量、结构化的只读排查剧本（如 `alert_triage`），引导模型按固定研判顺序执行：
+  1. 告警核对（规则、级别、主机、时间戳）
+  2. 进程树还原（父链与子进程、异常启动关系）
+  3. 关联行为查询（文件、网络、DNS、命令行）
+  4. 离线 IOC 核查（哈希 / IP / 域名本地匹配）
+  5. 证据链与排查盲区总结（明确已确认证据、未知项与覆盖边界）
+
+### 6.6 Phase 2 CLI 扩展 (`cli.py`)
+- `rove ingest (--events PATH | --alerts PATH | --iocs PATH) [--db PATH]`：导入离线 JSON / JSONL 数据并打印 `imported` / `skipped` / `failed` 统计。
+- `rove ask "<prompt>" [--max-steps N] [--workspace PATH] [--db PATH] [--playbook NAME]`：在现有单次问答基础上按需挂载离线库蓝队工具与排查剧本。
+- `rove triage <alert_id> [--db PATH] [--playbook NAME] [--max-steps N]`：针对指定告警执行一键只读研判并输出结构化结论、`stopped_reason` 与 `run_id`。
+
+### 6.7 Phase 2 分步任务与验收标准
+- **Task 2.1**：更新 `SPEC.md` 与 `AGENTS.md`（当前任务）。
+- **Task 2.2**：`config.py` 新增 `ROVE_DB_PATH` + `storage/`（SQLite 初始化与离线导入器 + 脱敏样本与单测）。
+- **Task 2.3**：实现 4 个蓝队只读工具（`tools/blueteam.py`）+ `PolicyGuard` 防注入/空范围/参数化 SQL 单测。
+- **Task 2.4**：实现 `playbooks/` + CLI `ingest` / `triage`（及 `ask` 的 `--db`/`--playbook`）集成 + 离线全链路研判测试。
+
+**Phase 2 验收标准**：
+1. 保持零新增第三方依赖（核心依赖仍仅 `pydantic>=2` 与 `openai`）。
+2. `uv run pytest` 全量离线通过，覆盖：SQL 参数化防注入、进程树成环不死循环与 `max_nodes` 截断、离线 IOC 未命中范围说明、日志正文中伪造 `</tool_output>` 被中和、`events`/`alerts` 幂等去重入库。
+3. 使用脱敏离线样本跑通 `ingest -> triage -> trace show` 全链路。
 
 ---
 
@@ -111,3 +164,13 @@ Phase 2 将面向 **Windows 终端蓝队告警研判**（离线 Sysmon + Sigma /
 1. `uv run rove config check` 正确校验配置并脱敏展示 `ROVE_API_KEY`。
 2. `uv run pytest` 全量离线通过，覆盖：配置优先级与脱敏、`..` 与符号链接越界拦截、非只读工具拦截、输出截断、`</tool_output>` 伪造标签中和、空目录范围说明、UTF-8 中文切片读取与二进制拒绝、非法 JSON/参数/异常恢复、`max_steps` 熔断、JSONL 轨迹完整性。
 3. 端到端验证：在仓库根目录执行 `uv run rove ask "先列出当前目录，再读取 SPEC.md，总结 Phase 1 的 3 条安全限制"`，能自主完成 ≥2 轮工具调用并给出准确回答，且 `uv run rove trace show <run_id>` 能完整回放。
+
+---
+
+## 8. 后续阶段边界说明（Phase 2 不包含）
+
+以下能力仍不在 Phase 2 范围内，后续视需要单独规划：
+- 原生 Windows `.evtx` 二进制文件解析。
+- `mcp/` 客户端接入与外部工具协议适配。
+- `evals/` 自动化评测基准集。
+- 主机写操作、进程终止、文件隔离等处置动作及常驻监听/调度服务。

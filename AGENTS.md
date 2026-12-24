@@ -9,7 +9,9 @@
 - **禁止绕过策略护栏**：所有工具调用必须经过 `policy/guard.py`，不得在循环或 CLI 中直接调用 `tool.execute()`。
 - **禁止泄露凭据**：任何日志、终端输出、报错消息或 trace JSONL 中不得出现明文 `ROVE_API_KEY`。
 - **严格隔离外部 SDK**：除 `llm/openai_compat.py` 外，禁止其他模块 import `openai`。
-- **禁止提前实现未来阶段**：当前仅实现 Phase 1，不要顺手创建或编写 `mcp/`、`storage/`、`playbooks/`、`evals/` 或任何 Windows Sysmon 解析逻辑。
+- **禁止自由 SQL 与 SQL 拼接**：数据库查询必须严格使用参数化占位符（`?`），严禁暴露执行任意 SQL 的工具。
+- **禁止离线研判发起外网 IOC 请求**：`lookup_ioc` 仅查询本地离线库，不得在工具中发起外网请求。
+- **阶段范围边界**：当前已进入 Phase 2，允许按原子任务实现 `storage/`、`tools/` 蓝队只读工具与 `playbooks/`（基于标准库 `sqlite3` 与离线 JSON/JSONL）；仍禁止提前创建 `mcp/`、`evals/`、原生 `.evtx` 解析或任何主机写操作/处置动作。
 
 ## 2. 编码与跨平台规范
 
@@ -25,5 +27,5 @@
 
 - **离线可测**：所有单元测试不得依赖真实网络或真实 API Key，LLM 交互统一通过实现 `LLMClient` Protocol 的 Mock 类完成。
 - **跨平台单测兼容**：若某测试涉及创建符号链接，在当前 OS 无权限时使用 `pytest.skip(...)` 明确说明原因（WSL 下应正常执行并通过）。
-- **原子任务推进**：每次只完成用户指定的单个任务；改动 `config.py`、`tools/`、`policy/`、`agent/` 或 `trace/` 时同步补充/更新对应测试。
+- **原子任务推进**：每次只完成用户指定的单个任务；改动 `config.py`、`storage/`、`tools/`、`policy/`、`agent/`、`trace/` 或 `playbooks/` 时同步补充/更新对应测试。
 - **交付自检**：结束前运行 `uv run pytest`，汇报修改文件清单、运行命令与通过结果。
