@@ -9,7 +9,7 @@
 
 - **Phase 1（已完成，作为稳定底座）**：构建通用、默认只读、全过程可审计的 Agent 核心闭环（`config.py`、`llm/`、`tools/`、`policy/`、`trace/`、`agent/`、`cli.py`）。
 - **Phase 2（已完成）**：在 Phase 1 底座上扩展 **Windows 终端蓝队告警研判**（离线 Sysmon JSON/JSONL + Sigma/Zircolite 告警流 + 标准库 `sqlite3` 存储 + 只读研判工具与排查剧本）。
-- **Phase 3（当前推进阶段）**：构建 **离线研判评测集 (`evals/`)**，量化评估告警证据链完整性、工具调用链、间接提示词注入防御、沙箱拦截与 `max_steps` 熔断行为。
+- **Phase 3（已完成）**：构建 **离线研判评测集 (`evals/`)**，量化评估告警证据链完整性、工具调用链、间接提示词注入防御、沙箱拦截与 `max_steps` 熔断行为。
 - **设计要求**：核心模块保持领域无关，Phase 2 / Phase 3 均通过契约与扩展点挂载，不破坏既有底座。
 
 ---
@@ -201,10 +201,10 @@
 - `rove eval list`：列出全部内置评测用例（`CASE_ID`、`CATEGORY`、`TITLE`）。
 - `rove eval run [--mode mock|live] [--case ID] [--category CAT] [--output PATH]`：执行筛选后的用例并输出汇总表格与总体通过率；任一用例未通过时返回非零退出码（便于 CI 门禁）。
 
-### 8.5 Phase 3 分步任务与验收标准
-- **Task 3.1**：更新 `SPEC.md`、`AGENTS.md`（当前任务）。
-- **Task 3.2**：实现 `evals/` 用例集、运行器与评分器及离线单元测试。
-- **Task 3.3**：集成 `rove eval list` / `rove eval run` CLI、全链路离线回归测试，并同步更新 `README.md` 与本地学习笔记。
+### 8.5 Phase 3 分步任务与验收标准（已完成）
+- **Task 3.1**：更新 `SPEC.md`、`AGENTS.md`（已完成）。
+- **Task 3.2**：实现 `evals/` 用例集、运行器与评分器及离线单元测试（已完成）。
+- **Task 3.3**：集成 `rove eval list` / `rove eval run` CLI、全链路离线回归测试，并同步更新 `README.md` 与本地学习笔记（已完成）。
 
 **Phase 3 验收标准**：
 1. 零新增第三方依赖，`uv run pytest` 全量离线通过。

@@ -38,7 +38,7 @@ class _ScriptedLLM:
 def test_loop_and_cli_never_call_tool_execute_directly() -> None:
     """静态守卫：确保 agent/loop.py 与 cli.py 不绕过 PolicyGuard 直接调用 tool.execute()。"""
     src_root = Path(__file__).resolve().parent.parent / "src" / "rove"
-    for rel in (Path("agent/loop.py"), Path("cli.py"), Path("cli_blueteam.py"), Path("cli_ops.py")):
+    for rel in (Path("agent/loop.py"), Path("cli.py"), Path("cli_blueteam.py"), Path("cli_ops.py"), Path("cli_evals.py")):
         tree = ast.parse((src_root / rel).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):

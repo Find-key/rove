@@ -9,6 +9,7 @@ from pathlib import Path
 
 from rove.agent.loop import DEFAULT_SYSTEM_PROMPT, AgentLoop
 from rove.cli_blueteam import cmd_ingest, cmd_triage, register_blueteam_subparsers, resolve_db_path
+from rove.cli_evals import cmd_eval_list, cmd_eval_run, register_eval_subparsers
 from rove.cli_ops import cmd_clean, cmd_trace_list, cmd_trace_show
 from rove.config import ConfigError, RoveConfig, load_config
 from rove.llm.base import LLMClient, LLMError, Message
@@ -99,6 +100,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
     # Phase 2 蓝队命令（ingest / triage）
     register_blueteam_subparsers(subparsers)
+
+    # Phase 3 离线评测命令（eval list / eval run）
+    register_eval_subparsers(subparsers)
 
     # clean 子命令（仅限人工交互确认清理本地 .rove 目录，不暴露给模型）
     subparsers.add_parser("clean", help="交互确认后清理当前目录下的 .rove 运行数据目录。")
@@ -218,6 +222,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             workspace_arg=args.workspace,
             loop_builder=_build_agent_loop,
             workspace_resolver=_resolve_workspace_override,
+        )
+    if args.command == "eval" and args.eval_command == "list":
+        return cmd_eval_list(args.category)
+    if args.command == "eval" and args.eval_command == "run":
+        return cmd_eval_run(
+            args.mode,
+            args.case_id,
+            args.category,
+            args.output,
+            llm_client_factory=_create_llm_client,
         )
     if args.command == "repl":
         return _cmd_repl(args.workspace)

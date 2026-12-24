@@ -2,7 +2,7 @@
 
 面向安全调查与系统排查的按需运行 CLI Agent（Python `>= 3.12`）。
 
-当前已完成 **Phase 1（通用 Agent 核心）** 与 **Phase 2（Windows 终端蓝队离线告警研判）**：无重型框架、默认只读、策略护栏统一收口、标准库 `sqlite3` 离线存储与参数化查询、全过程 JSONL 可审计（详见 [SPEC.md](./SPEC.md)）。
+当前已完成 **Phase 1（通用 Agent 核心）**、**Phase 2（Windows 终端蓝队离线告警研判）** 与 **Phase 3（离线研判评测集 `evals/`）**：无重型框架、默认只读、策略护栏统一收口、标准库 `sqlite3` 离线存储与参数化查询、确定性回归评测、全过程 JSONL 可审计（详见 [SPEC.md](./SPEC.md)）。
 
 ## 核心安全边界
 
@@ -68,6 +68,10 @@ uv run rove trace show <run_id>
 
 # 交互确认后清理当前目录下的 .rove 运行数据
 uv run rove clean
+
+# 查看并运行离线研判评测集（--mode mock 无需 API Key）
+uv run rove eval list [--category CAT]
+uv run rove eval run [--mode mock|live] [--case ID] [--category CAT] [--output report.json]
 ```
 
 ## 蓝队离线演练与内置剧本
