@@ -57,7 +57,7 @@ uv run rove ask "先列出当前目录，再读取 SPEC.md，总结 Phase 1 的 
 uv run rove ingest --events <sysmon.jsonl> --alerts <alerts.json> --iocs <iocs.jsonl> [--db PATH]
 
 # 按排查剧本一键只读研判指定告警
-uv run rove triage <alert_id> [--db PATH] [--playbook alert_triage] [--max-steps N]
+uv run rove triage <alert_id> [--db PATH] [--playbook alert_triage] [--max-steps N] [--workspace PATH]
 
 # 进入多轮交互模式（支持 /exit、/reset、/trace）
 uv run rove repl [--workspace PATH]
@@ -68,6 +68,20 @@ uv run rove trace show <run_id>
 
 # 交互确认后清理当前目录下的 .rove 运行数据
 uv run rove clean
+```
+
+## 蓝队离线演练与内置剧本
+
+内置只读排查剧本：
+- `alert_triage`（默认）：告警核对 → 进程树还原 → 关联行为查询 → 离线 IOC 核查 → 证据链与排查盲区总结。
+- `suspicious_process`：围绕指定 `process_guid` / `process_id` 展开上下游行为与离线指标核查。
+
+使用仓库内置脱敏样本体验离线研判闭环（`ingest` 无需 API Key）：
+
+```bash
+uv run rove ingest --events tests/fixtures/sysmon_events.jsonl --alerts tests/fixtures/zircolite_alerts.json --iocs tests/fixtures/offline_iocs.jsonl
+uv run rove triage alert_win_001
+uv run rove trace list
 ```
 
 ## 开发与离线测试
