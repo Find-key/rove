@@ -16,6 +16,7 @@ _CONFIG_KEYS = (
     "ROVE_MAX_STEPS",
     "ROVE_TRACE_DIR",
     "ROVE_WORKSPACE",
+    "ROVE_DB_PATH",
 )
 
 
@@ -35,6 +36,7 @@ def test_defaults_when_only_required_present(tmp_path: Path) -> None:
     assert config.max_steps == DEFAULT_MAX_STEPS
     assert config.trace_dir == (tmp_path / ".rove" / "traces").resolve()
     assert config.workspace == tmp_path.resolve()
+    assert config.db_path == (tmp_path / ".rove" / "rove.db").resolve()
 
 
 def test_process_env_overrides_dotenv(tmp_path: Path) -> None:
@@ -48,6 +50,7 @@ def test_process_env_overrides_dotenv(tmp_path: Path) -> None:
                 "ROVE_MAX_STEPS=4",
                 "ROVE_TRACE_DIR=./dotenv-traces",
                 "ROVE_WORKSPACE=./dotenv-ws",
+                "ROVE_DB_PATH=./dotenv.db",
             ]
         ),
         encoding="utf-8",
@@ -60,6 +63,7 @@ def test_process_env_overrides_dotenv(tmp_path: Path) -> None:
             "ROVE_MAX_STEPS": "12",
             "ROVE_TRACE_DIR": "./env-traces",
             "ROVE_WORKSPACE": "./env-ws",
+            "ROVE_DB_PATH": "./env.db",
         },
         cwd=tmp_path,
     )
@@ -69,6 +73,7 @@ def test_process_env_overrides_dotenv(tmp_path: Path) -> None:
     assert config.max_steps == 12
     assert config.trace_dir == (tmp_path / "env-traces").resolve()
     assert config.workspace == (tmp_path / "env-ws").resolve()
+    assert config.db_path == (tmp_path / "env.db").resolve()
 
 
 def test_empty_process_env_overrides_dotenv_and_fails(tmp_path: Path) -> None:
@@ -206,12 +211,14 @@ def test_empty_paths_rejected(tmp_path: Path) -> None:
                 "ROVE_API_KEY": "k",
                 "ROVE_TRACE_DIR": "  ",
                 "ROVE_WORKSPACE": "",
+                "ROVE_DB_PATH": " ",
             },
             cwd=tmp_path,
         )
     msg = str(exc_info.value)
     assert "ROVE_TRACE_DIR" in msg
     assert "ROVE_WORKSPACE" in msg
+    assert "ROVE_DB_PATH" in msg
 
 
 @pytest.mark.parametrize(
@@ -263,6 +270,7 @@ def test_cli_config_check_success_masks_secret(
     assert "ROVE_API_KEY=sk-c****1234" in captured.out
     assert "ROVE_MODEL=demo-model" in captured.out
     assert "ROVE_MAX_STEPS=6" in captured.out
+    assert f"ROVE_DB_PATH={(tmp_path / '.rove' / 'rove.db').resolve()}" in captured.out
 
 
 def test_cli_config_check_failure_returns_nonzero(

@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MAX_STEPS = 8
 DEFAULT_TRACE_DIR = "./.rove/traces"
+DEFAULT_DB_PATH = "./.rove/rove.db"
 
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _INT_RE = re.compile(r"^-?[0-9]+$")
@@ -31,7 +32,7 @@ class ConfigError(ValueError):
 
 
 class RoveConfig(BaseModel):
-    """Rove Phase 1 经校验的运行时配置。"""
+    """Rove 经校验的运行时配置。"""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -41,6 +42,7 @@ class RoveConfig(BaseModel):
     max_steps: int
     trace_dir: Path
     workspace: Path
+    db_path: Path
 
     def masked_dict(self) -> dict[str, str | int]:
         """返回脱敏后的配置字典（ROVE_API_KEY 已遮蔽）。"""
@@ -51,6 +53,7 @@ class RoveConfig(BaseModel):
             "ROVE_MAX_STEPS": self.max_steps,
             "ROVE_TRACE_DIR": str(self.trace_dir),
             "ROVE_WORKSPACE": str(self.workspace),
+            "ROVE_DB_PATH": str(self.db_path),
         }
 
     def format_masked(self) -> str:
@@ -231,6 +234,14 @@ def load_config(
         else _resolve_path(raw_workspace, base_dir, "ROVE_WORKSPACE", errors)
     )
 
+    raw_db_path = merged.get("ROVE_DB_PATH")
+    db_path = _resolve_path(
+        DEFAULT_DB_PATH if raw_db_path is None else raw_db_path,
+        base_dir,
+        "ROVE_DB_PATH",
+        errors,
+    )
+
     if errors:
         raise ConfigError("\n".join(errors))
 
@@ -241,4 +252,5 @@ def load_config(
         max_steps=max_steps,
         trace_dir=trace_dir,
         workspace=workspace,
+        db_path=db_path,
     )

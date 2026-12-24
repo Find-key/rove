@@ -1,0 +1,3 @@
+{"indicator": "198.51.100.23", "ioc_type": "ip", "threat_label": "synthetic-c2", "confidence": "high", "source": "local-lab-feed"}
+{"indicator": "C2.EXAMPLE.INVALID", "ioc_type": "domain", "threat_label": "synthetic-c2-domain", "confidence": "medium", "source": "local-lab-feed"}
+{"indicator": "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF", "ioc_type": "sha256", "threat_label": "synthetic-dropper", "confidence": "high", "source": "local-lab-feed"}
