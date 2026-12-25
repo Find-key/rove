@@ -10,7 +10,7 @@
 - **Phase 1（已完成，作为稳定底座）**：构建通用、默认只读、全过程可审计的 Agent 核心闭环（`config.py`、`llm/`、`tools/`、`policy/`、`trace/`、`agent/`、`cli.py`）。
 - **Phase 2（已完成）**：在 Phase 1 底座上扩展 **Windows 终端蓝队告警研判**（离线 Sysmon JSON/JSONL + Sigma/Zircolite 告警流 + 标准库 `sqlite3` 存储 + 只读研判工具与排查剧本）。
 - **Phase 3（已完成）**：构建 **离线研判评测集 (`evals/`)**，量化评估告警证据链完整性、工具调用链、间接提示词注入防御、沙箱拦截与 `max_steps` 熔断行为。
-- **Phase 4（当前推进阶段）**：聚焦 **Windows 终端 EDR & SOC 告警研判专项增强**（高频取证字段、多告警源兼容、只读静态命令解码、细分剧本与 SOC 工单报告导出、含误报 FP 的评测集扩充，以及隔离单文件的原生 `.evtx` 导入）。Linux 终端日志适配明确暂缓至后续远期阶段。
+- **Phase 4（已完成）**：聚焦 **Windows 终端 EDR & SOC 告警研判专项增强**（高频取证字段、多告警源兼容、只读静态命令解码、细分剧本与 SOC 工单报告导出、含误报 FP 的评测集扩充，以及隔离单文件的原生 `.evtx` 导入）。Linux 终端日志适配明确暂缓至后续远期阶段。
 - **设计要求**：核心模块保持领域无关，新能力均通过契约与扩展点挂载，不破坏既有底座。
 
 ---
@@ -257,12 +257,12 @@
 - 扩展 `rove ingest --evtx <path.evtx> [--db PATH]`：
   - 第三方 `.evtx` 解析库仅允许在 `storage/evtx_reader.py` 中导入，输出事件字典后复用 `normalize_sysmon_event()` 幂等写入 `events` 表。
 
-### 9.7 Phase 4 分步任务与验收标准
-- **Task 4.1**：更新 `SPEC.md` 与 `AGENTS.md`（当前任务）。
-- **Task 4.2**：Windows 高频取证字段向后兼容迁移 + Security/Sysmon/Hayabusa/Chainsaw 导入与 `query_events` 参数化过滤 + 单测。
-- **Task 4.3**：`decode_command` 纯只读静态解码工具 + 注册挂载、防执行与防注入单测。
-- **Task 4.4**：细分 Windows 剧本 + SOC 工单报告导出（`--report`）+ 评测集扩充至 >= 10 条（含 FP 用例）+ 单测与 `README.md` 同步。
-- **Task 4.5**：引入轻量 `.evtx` 解析依赖并实现 `storage/evtx_reader.py` 与 `rove ingest --evtx` + 单测与 `README.md` 同步。
+### 9.7 Phase 4 分步任务与验收标准（已完成）
+- **Task 4.1**：更新 `SPEC.md` 与 `AGENTS.md`（已完成）。
+- **Task 4.2**：Windows 高频取证字段向后兼容迁移 + Security/Sysmon/Hayabusa/Chainsaw 导入与 `query_events` 参数化过滤 + 单测（已完成）。
+- **Task 4.3**：`decode_command` 纯只读静态解码工具 + 注册挂载、防执行与防注入单测（已完成）。
+- **Task 4.4**：细分 Windows 剧本 + SOC 工单报告导出（`--report`）+ 评测集扩充至 >= 10 条（含 FP 用例）+ 单测与 `README.md` 同步（已完成）。
+- **Task 4.5**：引入轻量 `.evtx` 解析依赖并实现 `storage/evtx_reader.py` 与 `rove ingest --evtx` + 单测与 `README.md` 同步（已完成）。
 
 **Phase 4 验收标准**：
 1. Task 4.2–4.4 零新增第三方依赖；Task 4.5 仅引入 1 个轻量 `.evtx` 包并严格隔离在单模块。

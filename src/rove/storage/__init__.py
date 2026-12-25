@@ -8,6 +8,7 @@ from rove.storage.db import (
     RoveDatabase,
     StorageError,
 )
+from rove.storage.evtx_reader import ingest_evtx
 from rove.storage.ingest import ingest_alerts, ingest_events, ingest_iocs
 from rove.storage.queries import (
     build_process_tree,
@@ -28,6 +29,7 @@ __all__ = [
     "get_alert_by_id",
     "ingest_alerts",
     "ingest_events",
+    "ingest_evtx",
     "ingest_iocs",
     "lookup_ioc_offline",
     "query_alerts",

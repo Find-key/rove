@@ -212,7 +212,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "ask":
         return _cmd_ask(args.prompt, args.max_steps, args.workspace, args.db, args.playbook)
     if args.command == "ingest":
-        return cmd_ingest(args.events, args.alerts, args.iocs, args.db)
+        return cmd_ingest(args.events, args.alerts, args.iocs, args.db, args.evtx)
     if args.command == "triage":
         return cmd_triage(
             args.alert_id,

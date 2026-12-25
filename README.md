@@ -2,7 +2,7 @@
 
 面向安全调查与系统排查的按需运行 CLI Agent（Python `>= 3.12`）。
 
-当前已完成 **Phase 1（通用 Agent 核心）**、**Phase 2（Windows 终端蓝队离线告警研判）**、**Phase 3（离线研判评测集 `evals/`）** 与 **Phase 4 增强（Windows 取证字段、静态命令解码、细分剧本、SOC 报告导出与 10 条评测集）**：无重型框架、默认只读、策略护栏统一收口、标准库 `sqlite3` 离线存储与参数化查询、全过程 JSONL 可审计（详见 [SPEC.md](./SPEC.md)）。
+当前已完成 **Phase 1–4（Windows 终端 EDR & SOC 告警研判专项增强）**：无重型框架、默认只读、策略护栏统一收口、标准库 `sqlite3` 离线存储与参数化查询、静态命令解码、细分剧本与 SOC 工单报告导出、10 条回归评测集、隔离单模块 `.evtx` 导入、全过程 JSONL 可审计（详见 [SPEC.md](./SPEC.md)）。
 
 ## 核心安全边界
 
@@ -53,8 +53,8 @@ uv run rove config check
 # 执行单次排查任务（可选挂载离线库与排查剧本）
 uv run rove ask "先列出当前目录，再读取 SPEC.md，总结 Phase 1 的 3 条安全限制" [--max-steps N] [--workspace PATH] [--db PATH] [--playbook NAME]
 
-# 导入离线 Sysmon / Security / Zircolite / Hayabusa / Chainsaw / IOC（无需 API Key）
-uv run rove ingest --events <sysmon.jsonl> --alerts <alerts.json> --iocs <iocs.jsonl> [--db PATH]
+# 导入离线 Sysmon / Security / 原生 .evtx / Zircolite / Hayabusa / Chainsaw / IOC（无需 API Key）
+uv run rove ingest --events <sysmon.jsonl> --evtx <Sysmon.evtx> --alerts <alerts.json> --iocs <iocs.jsonl> [--db PATH]
 
 # 按排查剧本一键只读研判指定告警，可选导出 SOC 报告（.md 或 .json）
 uv run rove triage <alert_id> [--db PATH] [--playbook alert_triage] [--max-steps N] [--workspace PATH] [--report report.md]
@@ -99,4 +99,4 @@ uv run rove trace list
 uv run pytest
 ```
 
-设计规格与开发红线见 [SPEC.md](./SPEC.md) 与 [AGENTS.md](./AGENTS.md)。
+设计规格与开发红线见 [SPEC.md](./SPEC.md) 与 [AGENTS.md](./AGENTS.md)（外部 `evtx` 解析依赖严格隔离在 `src/rove/storage/evtx_reader.py` 单模块内）。

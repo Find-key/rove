@@ -20,6 +20,7 @@ from rove.storage import (
     get_alert_by_id,
     ingest_alerts,
     ingest_events,
+    ingest_evtx,
     ingest_iocs,
 )
 from rove.trace import load_trace_events
@@ -48,9 +49,10 @@ def resolve_db_path(raw_db: str | None) -> Path:
 
 def register_blueteam_subparsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """向根解析器注册 Phase 2 的 ingest 与 triage 子命令。"""
-    ingest_parser = subparsers.add_parser("ingest", help="导入离线 Sysmon 事件、告警或 IOC JSON/JSONL。")
+    ingest_parser = subparsers.add_parser("ingest", help="导入离线 Sysmon/Security/EVTX 事件、告警或 IOC。")
     ingest_parser.add_argument("--events", default=None, help="Sysmon 事件 JSON/JSONL 文件路径。")
-    ingest_parser.add_argument("--alerts", default=None, help="Zircolite/Sigma 告警 JSON/JSONL 文件路径。")
+    ingest_parser.add_argument("--evtx", default=None, help="原生 Windows .evtx 二进制日志文件路径。")
+    ingest_parser.add_argument("--alerts", default=None, help="Zircolite/Hayabusa/Chainsaw 告警文件路径。")
     ingest_parser.add_argument("--iocs", default=None, help="离线 IOC JSON/JSONL 文件路径。")
     ingest_parser.add_argument("--db", default=None, help="覆盖目标 SQLite 数据库路径。")
 
@@ -76,16 +78,19 @@ def cmd_ingest(
     alerts_path: str | None,
     iocs_path: str | None,
     db_arg: str | None,
+    evtx_path: str | None = None,
 ) -> int:
-    """执行离线 JSON/JSONL 数据导入并输出统计结果。"""
-    if not any((events_path, alerts_path, iocs_path)):
-        print("参数错误：至少需要指定 --events、--alerts 或 --iocs 之一。", file=sys.stderr)
+    """执行离线 JSON/JSONL 或原生 .evtx 数据导入并输出统计结果。"""
+    if not any((events_path, evtx_path, alerts_path, iocs_path)):
+        print("参数错误：至少需要指定 --events、--evtx、--alerts 或 --iocs 之一。", file=sys.stderr)
         return 1
     try:
         db = RoveDatabase(resolve_db_path(db_arg))
         print(f"db_path: {db.db_path}")
         if events_path:
             _print_ingest_stats("events", ingest_events(db, Path(events_path)))
+        if evtx_path:
+            _print_ingest_stats("evtx", ingest_evtx(db, Path(evtx_path)))
         if alerts_path:
             _print_ingest_stats("alerts", ingest_alerts(db, Path(alerts_path)))
         if iocs_path:
