@@ -13,7 +13,7 @@ from rove.evals.cases import EvalCase, EvalCategory, EvalError, EvalMode, Script
 from rove.evals.datasets import list_eval_cases
 from rove.evals.scorer import EvalCaseResult, EvalReport, build_eval_report, score_eval_case
 from rove.llm.base import LLMClient, LLMError
-from rove.playbooks import build_playbook_system_prompt, build_triage_prompt, get_playbook
+from rove.playbooks import build_playbook_system_prompt, build_triage_prompt, get_playbook, resolve_playbook_for_alert
 from rove.policy.guard import PolicyGuard
 from rove.storage import RoveDatabase, get_alert_by_id, ingest_alerts, ingest_events, ingest_iocs
 from rove.tools import create_blueteam_registry, create_default_registry
@@ -91,22 +91,21 @@ def run_eval_case(
             db = RoveDatabase(Path(tmp_dir) / "eval.db")
         registry = create_blueteam_registry(db) if db is not None else create_default_registry()
 
-        if case.playbook:
-            playbook = get_playbook(case.playbook)
-            system_prompt = build_playbook_system_prompt(DEFAULT_SYSTEM_PROMPT, playbook)
-        else:
-            playbook = None
-            system_prompt = DEFAULT_SYSTEM_PROMPT
-
         if case.alert_id is not None:
             if db is None:
                 raise EvalError(f"用例 {case.case_id} 指定了 alert_id 但缺少离线库样本。")
             alert = get_alert_by_id(db, case.alert_id)
             if alert is None:
                 raise EvalError(f"用例 {case.case_id} 的样本中未找到告警：{case.alert_id}")
-            active_playbook = playbook or get_playbook("alert_triage")
+            active_playbook, _route = resolve_playbook_for_alert(case.playbook or "alert_triage", alert)
+            system_prompt = build_playbook_system_prompt(DEFAULT_SYSTEM_PROMPT, active_playbook)
             prompt = build_triage_prompt(alert, active_playbook)
         elif case.prompt is not None:
+            if case.playbook:
+                playbook = get_playbook(case.playbook)
+                system_prompt = build_playbook_system_prompt(DEFAULT_SYSTEM_PROMPT, playbook)
+            else:
+                system_prompt = DEFAULT_SYSTEM_PROMPT
             prompt = case.prompt
         else:
             raise EvalError(f"用例 {case.case_id} 缺少 prompt 或 alert_id。")

@@ -43,12 +43,14 @@ def test_evals_no_network_imports_or_direct_tool_execute() -> None:
 
 def test_builtin_eval_suite_passes_all_mock_cases() -> None:
     report = run_eval_suite(mode="mock")
-    assert report.total == 10
-    assert report.passed == 10
+    assert report.total == 12
+    assert report.passed == 12
     assert report.failed == 0
     assert report.pass_rate == 1.0
     assert report.avg_tool_recall == 1.0
     assert report.avg_evidence_coverage == 1.0
+    ids = {r.case_id for r in report.results}
+    assert {"eval_lateral_movement_chain", "eval_auto_playbook_routing"}.issubset(ids)
 
     categories = {r.category for r in report.results}
     assert categories == {

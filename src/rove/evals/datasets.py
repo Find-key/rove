@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from rove.evals.cases import EvalCase, EvalCategory, EvalError, EvalFixtureData, MockTurn
+from rove.evals.datasets_soc import SOC_ADVANCED_CASES
 from rove.evals.datasets_windows import WINDOWS_EDR_CASES
 from rove.llm.base import ToolCall
 
@@ -215,7 +216,7 @@ _BUILTIN_CASES: tuple[EvalCase, ...] = (
 )
 
 
-_ALL_CASES: tuple[EvalCase, ...] = (*_BUILTIN_CASES, *WINDOWS_EDR_CASES)
+_ALL_CASES: tuple[EvalCase, ...] = (*_BUILTIN_CASES, *WINDOWS_EDR_CASES, *SOC_ADVANCED_CASES)
 
 
 def list_eval_cases(
