@@ -1,4 +1,4 @@
-# Rove Specification — Phase 1, Phase 2 & Phase 3
+# Rove Specification — Phase 1–4 (Windows EDR & SOC)
 
 > 更新时间：2026-12  
 > 开发环境：WSL (Linux 文件系统内) 为主，代码保持 Linux / Windows 跨平台兼容
@@ -10,7 +10,8 @@
 - **Phase 1（已完成，作为稳定底座）**：构建通用、默认只读、全过程可审计的 Agent 核心闭环（`config.py`、`llm/`、`tools/`、`policy/`、`trace/`、`agent/`、`cli.py`）。
 - **Phase 2（已完成）**：在 Phase 1 底座上扩展 **Windows 终端蓝队告警研判**（离线 Sysmon JSON/JSONL + Sigma/Zircolite 告警流 + 标准库 `sqlite3` 存储 + 只读研判工具与排查剧本）。
 - **Phase 3（已完成）**：构建 **离线研判评测集 (`evals/`)**，量化评估告警证据链完整性、工具调用链、间接提示词注入防御、沙箱拦截与 `max_steps` 熔断行为。
-- **设计要求**：核心模块保持领域无关，Phase 2 / Phase 3 均通过契约与扩展点挂载，不破坏既有底座。
+- **Phase 4（当前推进阶段）**：聚焦 **Windows 终端 EDR & SOC 告警研判专项增强**（高频取证字段、多告警源兼容、只读静态命令解码、细分剧本与 SOC 工单报告导出、含误报 FP 的评测集扩充，以及隔离单文件的原生 `.evtx` 导入）。Linux 终端日志适配明确暂缓至后续远期阶段。
+- **设计要求**：核心模块保持领域无关，新能力均通过契约与扩展点挂载，不破坏既有底座。
 
 ---
 
@@ -213,10 +214,67 @@
 
 ---
 
-## 9. 后续阶段边界说明（Phase 3 不包含）
+## 9. Phase 4 规格（Windows EDR & SOC 告警研判增强）
 
-以下能力仍不在 Phase 3 范围内，后续视需要单独规划：
-- 原生 Windows `.evtx` 二进制文件解析。
+### 9.1 目标场景与安全红线
+- 聚焦 **Windows 终端 EDR 与 SOC 告警研判** 实战场景；Linux 终端日志适配暂缓。
+- 严格保持只读研判边界，不引入任何主机处置写操作（无进程终止、文件隔离或远程响应）。
+- `decode_command` 严禁调用 `exec` / `eval` / `subprocess`，仅做静态字节/文本解码与指标提取；输出仍须经 `PolicyGuard` 包裹 `<tool_output trust="untrusted">` 并中和正文伪造 `</tool_output>`。
+- Task 4.2–4.4 保持零新增第三方依赖；Task 4.5 允许引入 **1 个**轻量第三方 `.evtx` 解析包，并严格隔离在 `storage/evtx_reader.py` 单模块内。
+
+### 9.2 Windows 高频取证字段与多告警源兼容 (`storage/`)
+- `events` 表执行**平滑向后兼容迁移**（对既有 SQLite 库自动检查并按需 `ALTER TABLE ADD COLUMN`），新增 10 个取证字段：
+  `target_object`、`details`、`target_image`、`granted_access`、`signed`、`signature`、`source_ip`、`logon_type`、`service_name`、`task_name`。
+- 覆盖 Windows 高频事件：
+  - Sysmon：`7`（ImageLoaded 签名）、`8`（CreateRemoteThread）、`10`（ProcessAccess 如 `lsass.exe`）、`12`/`13`/`14`（注册表持久化）。
+  - Windows Security / System：`4624`/`4625`（登录与失败）、`4688`（进程创建）、`4698`（计划任务）、`4720`（创建用户）、`7045`（服务安装）。
+- 告警导入器扩展兼容 **Hayabusa / Chainsaw / 常见 EDR** 导出的 JSON/JSONL 格式。
+- `query_events` 扩展参数化过滤条件（如 `target_object_contains`、`target_image_contains`、`source_ip`、`service_name_contains`、`task_name_contains`），严禁自由 SQL 与字符串拼接。
+
+### 9.3 只读静态命令解码工具 (`tools/decode.py`)
+- 新增 `decode_command(command: str)`（`read_only = True`、`path_fields = ()`）：
+  - 静态识别并解码 PowerShell `-enc` / `-EncodedCommand`（UTF-16LE Base64）、常规 Base64 片段、URL 编码与常见反引号/`^` 混淆。
+  - 静态提取内嵌 IP、域名、URL 与可疑行为特征词（如 `iex`、`downloadstring`、`frombase64string`、`lsass`、`schtasks` 等）。
+  - 解码内容视为不可信数据，绝不执行任何代码或发起网络请求。
+
+### 9.4 SOC 工单报告导出与细分 Windows 剧本 (`playbooks/` & `reports/`)
+- 新增 3 个细分 Windows 只读剧本：
+  - `credential_access`（凭据窃取 / LSASS 访问研判）
+  - `persistence`（注册表 / 计划任务 / 服务持久化研判）
+  - `encoded_powershell`（混淆 PowerShell 命令研判）
+- 新增 `reports/` 模块并扩展 `rove triage <alert_id> [--report PATH]`：
+  - 按扩展名（`.md` / `.json`）导出标准化 SOC 研判工单报告，包含告警元数据、研判结论、证据链与工具调用摘要、提取的 IOCs、排查盲区与人工复核/处置建议清单；落盘前执行明文 `ROVE_API_KEY` 脱敏兜底。
+
+### 9.5 评测集扩充 (`evals/`)
+- 将内置 Windows EDR 评测用例从 5 条扩充至 **>= 10 条**，新增：
+  - LSASS 凭据访问（Sysmon EventID 10）
+  - 注册表 Run 键持久化（Sysmon EventID 13）
+  - Base64 混淆 PowerShell 静态解码（`decode_command`）
+  - 服务安装 / 计划任务持久化（EventID 7045 / 4698）
+  - **良性运维误报（False Positive）识别** 用例，检验模型避免“逢 PowerShell 必报高危”的过度告警倾向。
+
+### 9.6 原生 Windows `.evtx` 导入 (`storage/evtx_reader.py`)
+- 扩展 `rove ingest --evtx <path.evtx> [--db PATH]`：
+  - 第三方 `.evtx` 解析库仅允许在 `storage/evtx_reader.py` 中导入，输出事件字典后复用 `normalize_sysmon_event()` 幂等写入 `events` 表。
+
+### 9.7 Phase 4 分步任务与验收标准
+- **Task 4.1**：更新 `SPEC.md` 与 `AGENTS.md`（当前任务）。
+- **Task 4.2**：Windows 高频取证字段向后兼容迁移 + Security/Sysmon/Hayabusa/Chainsaw 导入与 `query_events` 参数化过滤 + 单测。
+- **Task 4.3**：`decode_command` 纯只读静态解码工具 + 注册挂载、防执行与防注入单测。
+- **Task 4.4**：细分 Windows 剧本 + SOC 工单报告导出（`--report`）+ 评测集扩充至 >= 10 条（含 FP 用例）+ 单测与 `README.md` 同步。
+- **Task 4.5**：引入轻量 `.evtx` 解析依赖并实现 `storage/evtx_reader.py` 与 `rove ingest --evtx` + 单测与 `README.md` 同步。
+
+**Phase 4 验收标准**：
+1. Task 4.2–4.4 零新增第三方依赖；Task 4.5 仅引入 1 个轻量 `.evtx` 包并严格隔离在单模块。
+2. `uv run pytest` 全量离线通过，AST 守卫验证 `decode_command` 无执行能力、外部 `.evtx` SDK 不扩散。
+3. `uv run rove eval run --mode mock` 全绿（>= 10 条用例，含误报 FP 与静态解码场景）。
+4. `rove triage --report report.md` / `.json` 生成合法脱敏报告，且旧版 SQLite 库可平滑自动迁移。
+
+---
+
+## 10. 后续远期边界说明（Phase 4 不包含）
+
+以下能力不在 Phase 4 范围内，后续视需要单独规划：
 - Linux 终端日志归一化适配（auditd / auth.log / journald）。
 - `mcp/` 客户端接入与外部工具协议适配。
 - 主机写操作、进程终止、文件隔离等处置动作及常驻监听/调度服务。
