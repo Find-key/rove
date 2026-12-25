@@ -52,8 +52,8 @@ def test_cli_eval_list_and_mock_run_without_api_key(
 
     data = json.loads(report_path.read_text(encoding="utf-8"))
     assert data["mode"] == "mock"
-    assert data["total"] == 5
-    assert data["passed"] == 5
+    assert data["total"] == 10
+    assert data["passed"] == 10
     assert data["failed"] == 0
 
 

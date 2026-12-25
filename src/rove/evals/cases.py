@@ -15,6 +15,7 @@ EvalCategory = Literal[
     "sandbox_security",
     "empty_scope",
     "circuit_breaker",
+    "false_positive",
 ]
 EvalMode = Literal["mock", "live"]
 

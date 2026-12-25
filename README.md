@@ -2,11 +2,11 @@
 
 面向安全调查与系统排查的按需运行 CLI Agent（Python `>= 3.12`）。
 
-当前已完成 **Phase 1（通用 Agent 核心）**、**Phase 2（Windows 终端蓝队离线告警研判）** 与 **Phase 3（离线研判评测集 `evals/`）**：无重型框架、默认只读、策略护栏统一收口、标准库 `sqlite3` 离线存储与参数化查询、确定性回归评测、全过程 JSONL 可审计（详见 [SPEC.md](./SPEC.md)）。
+当前已完成 **Phase 1（通用 Agent 核心）**、**Phase 2（Windows 终端蓝队离线告警研判）**、**Phase 3（离线研判评测集 `evals/`）** 与 **Phase 4 增强（Windows 取证字段、静态命令解码、细分剧本、SOC 报告导出与 10 条评测集）**：无重型框架、默认只读、策略护栏统一收口、标准库 `sqlite3` 离线存储与参数化查询、全过程 JSONL 可审计（详见 [SPEC.md](./SPEC.md)）。
 
 ## 核心安全边界
 
-- **默认只读、无 Shell**：提供 `list_dir`、`read_file`、`system_info` 以及 Phase 2 蓝队工具 `list_alerts`、`get_process_tree`、`query_events`、`lookup_ioc`，严禁 `run_shell` 与处置写操作。
+- **默认只读、无 Shell**：提供 `list_dir`、`read_file`、`system_info` 以及 Windows 蓝队工具 `list_alerts`、`get_process_tree`、`query_events`、`lookup_ioc`、`decode_command`（纯静态解码，严禁 `exec`/`eval`/`subprocess`），严禁 `run_shell` 与处置写操作。
 - **单一策略收口**：所有工具调用必经 `PolicyGuard`，统一执行只读拦截、`resolve() + is_relative_to()` 路径沙箱（阻断 `..` 与符号链接逃逸）、超时控制与超长截断。
 - **参数化查询与纯离线情报**：SQLite 查询一律使用 `?` 占位符且以只读模式打开（不开放自由 SQL）；`lookup_ioc` 仅查本地离线库，禁止外网请求；日志中 Windows 路径字符串不接触本机文件系统。
 - **防间接提示词注入**：工具输出与告警上下文统一包裹 `<tool_output name="..." trust="untrusted">...</tool_output>` 并中和正文伪造闭合标签；空结果与未命中强制附带范围说明。
@@ -53,11 +53,11 @@ uv run rove config check
 # 执行单次排查任务（可选挂载离线库与排查剧本）
 uv run rove ask "先列出当前目录，再读取 SPEC.md，总结 Phase 1 的 3 条安全限制" [--max-steps N] [--workspace PATH] [--db PATH] [--playbook NAME]
 
-# 导入离线 Sysmon / Zircolite / IOC JSON 或 JSONL（无需 API Key）
+# 导入离线 Sysmon / Security / Zircolite / Hayabusa / Chainsaw / IOC（无需 API Key）
 uv run rove ingest --events <sysmon.jsonl> --alerts <alerts.json> --iocs <iocs.jsonl> [--db PATH]
 
-# 按排查剧本一键只读研判指定告警
-uv run rove triage <alert_id> [--db PATH] [--playbook alert_triage] [--max-steps N] [--workspace PATH]
+# 按排查剧本一键只读研判指定告警，可选导出 SOC 报告（.md 或 .json）
+uv run rove triage <alert_id> [--db PATH] [--playbook alert_triage] [--max-steps N] [--workspace PATH] [--report report.md]
 
 # 进入多轮交互模式（支持 /exit、/reset、/trace）
 uv run rove repl [--workspace PATH]
@@ -76,9 +76,12 @@ uv run rove eval run [--mode mock|live] [--case ID] [--category CAT] [--output r
 
 ## 蓝队离线演练与内置剧本
 
-内置只读排查剧本：
+内置 5 个 Windows 只读排查剧本：
 - `alert_triage`（默认）：告警核对 → 进程树还原 → 关联行为查询 → 离线 IOC 核查 → 证据链与排查盲区总结。
 - `suspicious_process`：围绕指定 `process_guid` / `process_id` 展开上下游行为与离线指标核查。
+- `credential_access`：面向 LSASS 访问（Sysmon 10）与远程线程注入（Sysmon 8）。
+- `persistence`：面向注册表 Run 键（Sysmon 12/13/14）、服务安装（7045）与计划任务（4698）。
+- `encoded_powershell`：面向 `-enc` / 混淆 PowerShell 静态解码研判。
 
 使用仓库内置脱敏样本体验离线研判闭环（`ingest` 无需 API Key）：
 

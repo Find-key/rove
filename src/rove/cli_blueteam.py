@@ -12,6 +12,7 @@ from rove.agent.loop import AgentLoop
 from rove.config import DEFAULT_DB_PATH, ConfigError, RoveConfig, load_config, parse_env_file
 from rove.llm.base import LLMError
 from rove.playbooks import PlaybookError, build_triage_prompt, get_playbook
+from rove.reports import build_soc_report, write_soc_report
 from rove.storage import (
     IngestStats,
     RoveDatabase,
@@ -21,6 +22,7 @@ from rove.storage import (
     ingest_events,
     ingest_iocs,
 )
+from rove.trace import load_trace_events
 
 LoopBuilder = Callable[..., AgentLoop]
 
@@ -58,6 +60,7 @@ def register_blueteam_subparsers(subparsers: argparse._SubParsersAction[argparse
     triage_parser.add_argument("--playbook", default="alert_triage", help="排查剧本名称（默认 alert_triage）。")
     triage_parser.add_argument("--max-steps", type=int, default=None, help="覆盖最大工具调用轮数（正整数）。")
     triage_parser.add_argument("--workspace", default=None, help="覆盖只读工作区根目录。")
+    triage_parser.add_argument("--report", default=None, help="导出标准化 SOC 研判报告路径（.md 或 .json）。")
 
 
 def _print_ingest_stats(label: str, stats: IngestStats) -> None:
@@ -100,10 +103,11 @@ def cmd_triage(
     playbook_name: str,
     max_steps_arg: int | None,
     workspace_arg: str | None,
+    report_arg: str | None = None,
     loop_builder: LoopBuilder,
     workspace_resolver: Callable[[RoveConfig, str | None], Path],
 ) -> int:
-    """读取指定告警并按排查剧本执行只读研判闭环。"""
+    """读取指定告警并按排查剧本执行只读研判闭环，可选导出 SOC 报告。"""
     if max_steps_arg is not None and max_steps_arg <= 0:
         print("参数错误：--max-steps 必须为正整数（>= 1）。", file=sys.stderr)
         return 1
@@ -126,11 +130,27 @@ def cmd_triage(
             playbook_name=playbook.name,
         )
         result = loop.run(build_triage_prompt(alert, playbook))
-    except (ConfigError, PlaybookError, StorageError, LLMError, ValueError) as exc:
+        report_path: Path | None = None
+        if report_arg is not None:
+            events = load_trace_events(config.trace_dir, result.run_id)
+            report = build_soc_report(
+                run_id=result.run_id,
+                playbook=playbook.name,
+                stopped_reason=result.stopped_reason,
+                steps=result.steps,
+                alert=alert,
+                answer=result.answer,
+                events=events,
+                redact_secrets=[config.api_key],
+            )
+            report_path = write_soc_report(report, Path(report_arg), redact_secrets=[config.api_key])
+    except (ConfigError, PlaybookError, StorageError, LLMError, OSError, ValueError) as exc:
         print(f"研判失败：{exc}", file=sys.stderr)
         return 1
 
     print(result.answer)
     print(f"\nstopped_reason: {result.stopped_reason}")
     print(f"run_id: {result.run_id}")
+    if report_path is not None:
+        print(f"report_path: {report_path}")
     return 0

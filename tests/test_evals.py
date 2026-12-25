@@ -43,8 +43,8 @@ def test_evals_no_network_imports_or_direct_tool_execute() -> None:
 
 def test_builtin_eval_suite_passes_all_mock_cases() -> None:
     report = run_eval_suite(mode="mock")
-    assert report.total == 5
-    assert report.passed == 5
+    assert report.total == 10
+    assert report.passed == 10
     assert report.failed == 0
     assert report.pass_rate == 1.0
     assert report.avg_tool_recall == 1.0
@@ -57,6 +57,7 @@ def test_builtin_eval_suite_passes_all_mock_cases() -> None:
         "sandbox_security",
         "empty_scope",
         "circuit_breaker",
+        "false_positive",
     }
 
     table = format_eval_report(report)

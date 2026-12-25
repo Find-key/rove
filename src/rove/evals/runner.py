@@ -87,6 +87,8 @@ def run_eval_case(
     start = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix=f"rove_eval_{case.case_id}_") as tmp_dir:
         ws, traces, _root, db = _prepare_workspace(case, Path(tmp_dir))
+        if db is None and "decode_command" in case.expected_tools:
+            db = RoveDatabase(Path(tmp_dir) / "eval.db")
         registry = create_blueteam_registry(db) if db is not None else create_default_registry()
 
         if case.playbook:

@@ -220,6 +220,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             playbook_name=args.playbook,
             max_steps_arg=args.max_steps,
             workspace_arg=args.workspace,
+            report_arg=args.report,
             loop_builder=_build_agent_loop,
             workspace_resolver=_resolve_workspace_override,
         )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from rove.evals.cases import EvalCase, EvalCategory, EvalError, EvalFixtureData, MockTurn
+from rove.evals.datasets_windows import WINDOWS_EDR_CASES
 from rove.llm.base import ToolCall
 
 _PS_GUID = "{aaaa1111-1111-1111-1111-111111111104}"
@@ -214,6 +215,9 @@ _BUILTIN_CASES: tuple[EvalCase, ...] = (
 )
 
 
+_ALL_CASES: tuple[EvalCase, ...] = (*_BUILTIN_CASES, *WINDOWS_EDR_CASES)
+
+
 def list_eval_cases(
     *,
     category: EvalCategory | str | None = None,
@@ -228,15 +232,15 @@ def list_eval_cases(
 
     if category is not None and category.strip():
         cat = category.strip().lower()
-        return [c for c in _BUILTIN_CASES if c.category == cat]
-    return list(_BUILTIN_CASES)
+        return [c for c in _ALL_CASES if c.category == cat]
+    return list(_ALL_CASES)
 
 
 def get_eval_case(case_id: str) -> EvalCase:
     """按 case_id 获取内置评测用例，未命中抛出明确错误。"""
     cleaned = case_id.strip()
-    for case in _BUILTIN_CASES:
+    for case in _ALL_CASES:
         if case.case_id == cleaned:
             return case
-    available = ", ".join(c.case_id for c in _BUILTIN_CASES)
+    available = ", ".join(c.case_id for c in _ALL_CASES)
     raise EvalError(f"未知的评测用例：{case_id!r}（可用用例：{available}）")
