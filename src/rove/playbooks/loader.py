@@ -129,6 +129,23 @@ _BUILTIN_PLAYBOOKS: dict[str, Playbook] = {
             "无明确本地文件需求时不要调用 list_dir / read_file / system_info。"
         ),
     ),
+    "lateral_movement": Playbook(
+        name="lateral_movement",
+        title="横向移动排查剧本",
+        description="面向远程登录（4624 Type 3/10）、显式凭据（4648）、远程服务/任务（7045/4698）及 SMB/RDP/WinRM/PsExec 横向扩散的只读研判。",
+        steps=(
+            "核对横向移动告警：确认源 IP、目标主机、logon_type、账户与触发规则。",
+            "跳板关联与主机时间线：调用 correlate_lateral_movement 与 get_host_timeline 串联跨主机跳转与异常事件窗口。",
+            "远程执行与进程链：调用 get_process_tree 与 query_events 核查远程服务、计划任务与可疑子进程链。",
+            "离线 IOC 核查：对源 IP、落地文件哈希、域名或可疑工具调用 lookup_ioc。",
+            "风险评估与盲区总结：汇总受影响主机/账号与排查盲区，区分正常运维与横向扩散。",
+        ),
+        output_sections=("横向移动告警摘要", "跳板关系与主机时间线", "远程执行与进程链", "离线 IOC 结果", "风险评估与排查盲区"),
+        guidance=(
+            "优先使用蓝队只读工具，无明确本地文件需求时不要调用 list_dir / read_file / system_info，"
+            "证据齐备后立即收束总结；注意区分合法运维工具与异常横向扩散，不假设已执行任何处置操作。"
+        ),
+    ),
 }
 
 

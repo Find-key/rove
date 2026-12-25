@@ -11,7 +11,7 @@ from pathlib import Path
 from rove.agent.loop import AgentLoop
 from rove.config import DEFAULT_DB_PATH, ConfigError, RoveConfig, load_config, parse_env_file
 from rove.llm.base import LLMError
-from rove.playbooks import PlaybookError, build_triage_prompt, get_playbook
+from rove.playbooks import PlaybookError, build_triage_prompt, get_playbook, resolve_playbook_for_alert
 from rove.reports import build_soc_report, write_soc_report
 from rove.storage import (
     IngestStats,
@@ -59,7 +59,7 @@ def register_blueteam_subparsers(subparsers: argparse._SubParsersAction[argparse
     triage_parser = subparsers.add_parser("triage", help="针对指定 alert_id 执行一键只读研判。")
     triage_parser.add_argument("alert_id", help="要研判的告警 ID。")
     triage_parser.add_argument("--db", default=None, help="覆盖离线研判 SQLite 数据库路径。")
-    triage_parser.add_argument("--playbook", default="alert_triage", help="排查剧本名称（默认 alert_triage）。")
+    triage_parser.add_argument("--playbook", default="alert_triage", help="排查剧本名称或 auto 自动路由（默认 alert_triage）。")
     triage_parser.add_argument("--max-steps", type=int, default=None, help="覆盖最大工具调用轮数（正整数）。")
     triage_parser.add_argument("--workspace", default=None, help="覆盖只读工作区根目录。")
     triage_parser.add_argument("--report", default=None, help="导出标准化 SOC 研判报告路径（.md 或 .json）。")
@@ -120,11 +120,13 @@ def cmd_triage(
         config = load_config()
         workspace = workspace_resolver(config, workspace_arg)
         db_path = config.db_path if db_arg is None else resolve_db_path(db_arg)
-        playbook = get_playbook(playbook_name)
+        if playbook_name.strip().lower() != "auto":
+            get_playbook(playbook_name)
         alert = get_alert_by_id(RoveDatabase(db_path), alert_id)
         if alert is None:
             print(f"未找到指定告警：{alert_id}", file=sys.stderr)
             return 1
+        playbook, route = resolve_playbook_for_alert(playbook_name, alert)
         step_limit = config.max_steps if max_steps_arg is None else max_steps_arg
         loop = loop_builder(
             config,
@@ -154,6 +156,8 @@ def cmd_triage(
         return 1
 
     print(result.answer)
+    if route.auto_selected:
+        print(f"\nplaybook: {playbook.name} (auto: {route.reason})")
     print(f"\nstopped_reason: {result.stopped_reason}")
     print(f"run_id: {result.run_id}")
     if report_path is not None:
