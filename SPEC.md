@@ -1,4 +1,4 @@
-# Rove Specification — Phase 1–4 (Windows EDR & SOC)
+# Rove Specification — Phase 1–5 (Windows EDR & SOC)
 
 > 更新时间：2026-12  
 > 开发环境：WSL (Linux 文件系统内) 为主，代码保持 Linux / Windows 跨平台兼容
@@ -11,6 +11,7 @@
 - **Phase 2（已完成）**：在 Phase 1 底座上扩展 **Windows 终端蓝队告警研判**（离线 Sysmon JSON/JSONL + Sigma/Zircolite 告警流 + 标准库 `sqlite3` 存储 + 只读研判工具与排查剧本）。
 - **Phase 3（已完成）**：构建 **离线研判评测集 (`evals/`)**，量化评估告警证据链完整性、工具调用链、间接提示词注入防御、沙箱拦截与 `max_steps` 熔断行为。
 - **Phase 4（已完成）**：聚焦 **Windows 终端 EDR & SOC 告警研判专项增强**（高频取证字段、多告警源兼容、只读静态命令解码、细分剧本与 SOC 工单报告导出、含误报 FP 的评测集扩充，以及隔离单文件的原生 `.evtx` 导入）。Linux 终端日志适配明确暂缓至后续远期阶段。
+- **Phase 5（当前推进阶段）**：聚焦 **Windows SOC 实战进阶**（自动剧本路由、`lateral_movement` 剧本、主机时间线与横向移动关联工具、`rove triage-batch` 批量研判与 SOC 班次汇总报告，以及评测集扩充至 `>= 12` 条）。
 - **设计要求**：核心模块保持领域无关，新能力均通过契约与扩展点挂载，不破坏既有底座。
 
 ---
@@ -272,9 +273,62 @@
 
 ---
 
-## 10. 后续远期边界说明（Phase 4 不包含）
+## 10. Phase 5 规格（Windows SOC 实战进阶）
 
-以下能力不在 Phase 4 范围内，后续视需要单独规划：
+### 10.1 目标场景与安全红线
+- 面向 **Windows SOC 实战效率与批量研判** 场景，进一步补齐自动分诊、横向移动关联与班次汇总交付能力。
+- Phase 5 保持 **零新增第三方依赖**（继续仅使用标准库、`pydantic` v2、隔离在 `llm/openai_compat.py` 的 `openai` 以及隔离在 `storage/evtx_reader.py` 的 `evtx`）。
+- 严格保持只读边界，不执行任何主机处置写操作（无进程终止、文件隔离或远程响应）。
+- 所有新增只读工具必须声明 `read_only = True`、`path_fields = ()`，经 `PolicyGuard` 统一收口执行（不可信标签包裹、闭合标签中和、输出截断与超时控制）。
+- 所有新增数据库查询必须以 SQLite 只读 URI 模式（`?mode=ro`）打开，并严格使用参数化占位符（`?`），严禁自由 SQL 与字符串拼接。
+- 批量研判中单条告警失败须隔离捕获并记录错误原因，不得中断整批任务；所有落盘报告在写入前必须执行明文 `ROVE_API_KEY` 脱敏兜底。
+
+### 10.2 自动剧本路由与横向移动剧本 (`playbooks/`)
+- 新增 `lateral_movement` 只读排查剧本：聚焦 EventID `4624`（LogonType 3/10）、`4648`、`7045`、`4698` 及 SMB / RDP / WinRM / PsExec 相关横向移动行为。
+- 新增确定性只读路由器 `select_playbook(alert)`：按以下固定优先级匹配并返回命中的剧本名称、匹配信号与判断理由：
+  1. `encoded_powershell`
+  2. `credential_access`
+  3. `lateral_movement`
+  4. `persistence`
+  5. `alert_triage`（兜底默认）
+- 扩展 `rove triage <alert_id> --playbook auto`（保留默认 `alert_triage` 向后兼容）。
+
+### 10.3 主机时间线与横向移动关联 (`storage/timeline.py` & `tools/blueteam_advanced.py`)
+- 新增两个只读蓝队工具（均 `read_only = True`、`path_fields = ()`）：
+  1. `get_host_timeline(host, anchor_ts=None, window_minutes=15, event_ids=None, limit=80)`：围绕指定主机与可选锚点时间窗合并关联事件与告警，按时间排序返回统一时间线视图。
+  2. `correlate_lateral_movement(host=None, source_ip=None, user_name=None, limit=50)`：关联远程登录、显式凭据、服务/计划任务创建等线索，提取源→目标跳板关系以及受影响主机/账号摘要。
+- 结果为空时必须显式标注查询条件、时间窗范围与覆盖盲区，避免将“未查到”误判为“安全”。
+
+### 10.4 批量告警研判与 SOC 班次汇总报告 (`reports/batch_report.py` & `cli_batch.py`)
+- 新增 `rove triage-batch [--db PATH] [--severity SEV] [--host HOST] [--status open] [--limit N] [--playbook auto|NAME] [--max-steps N] [--workspace PATH] [--report-dir DIR] [--summary PATH] [--dedupe]`：
+  - 支持按级别、主机、状态、数量筛选离线库告警，默认 `open`。
+  - 支持 `--dedupe` 按同主机、同进程链或规则关联进行聚类去重，避免重复消耗研判步数。
+  - 支持 `--playbook auto` 自动分诊路由与单条异常隔离（单条失败不中止批次，汇总中显式列出失败原因）。
+  - 支持 `--report-dir` 按告警输出单条 SOC 报告，并支持 `--summary` 按 `.md` / `.json` 输出班次汇总报告（包含 verdict 分布、高危优先清单、高频 IOC 聚合、关联去重簇与逐条 `run_id`）。
+
+### 10.5 评测集扩充 (`evals/`)
+- 将内置评测用例从 10 条扩充至 **`>= 12` 条**，新增：
+  1. `eval_lateral_movement_chain`：横向移动证据链关联研判。
+  2. `eval_auto_playbook_routing`：自动剧本路由（`--playbook auto`）闭环验证。
+
+### 10.6 Phase 5 分步任务与验收标准
+- **Task 5.1**：更新 `SPEC.md` 与 `AGENTS.md`，固化 Phase 5 规格、安全红线与原子任务边界（当前）。
+- **Task 5.2**：新增 `lateral_movement` 剧本、`select_playbook(alert)` 确定性路由器及 `rove triage --playbook auto` 与单测。
+- **Task 5.3**：实现 `storage/timeline.py` 与 `tools/blueteam_advanced.py`（`get_host_timeline` / `correlate_lateral_movement`）并挂载注册，补充参数化、空范围与只读边界单测。
+- **Task 5.4**：实现 `reports/batch_report.py` 与 `cli_batch.py`（`rove triage-batch`），支持去重聚类、单条容错与班次汇总报告导出，补充单测并同步更新 `README.md`。
+- **Task 5.5**：扩充 `evals/` 至 `>= 12` 条（含横向移动与自动路由用例），完成全链路离线验证与文档同步。
+
+**Phase 5 验收标准**：
+1. 保持零新增第三方依赖（与 Phase 4 结束后一致）。
+2. `uv run pytest` 全量离线通过，含 AST 架构红线守卫（无执行能力、无网络模块扩散、无绕过 `PolicyGuard`、无自由 SQL）。
+3. `uv run rove eval run --mode mock` 全绿（`>= 12` 条用例）。
+4. `rove triage-batch` 离线全链路贯通（支持 `--dedupe`、`--playbook auto`、单条容错），输出的单条报告与班次汇总报告均为合法脱敏文件且不含明文 `ROVE_API_KEY`。
+
+---
+
+## 11. 后续远期边界说明（Phase 5 不包含）
+
+以下能力不在 Phase 5 范围内，后续视需要单独规划：
 - Linux 终端日志归一化适配（auditd / auth.log / journald）。
 - `mcp/` 客户端接入与外部工具协议适配。
 - 主机写操作、进程终止、文件隔离等处置动作及常驻监听/调度服务。
