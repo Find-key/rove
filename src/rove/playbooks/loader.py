@@ -89,8 +89,9 @@ _BUILTIN_PLAYBOOKS: dict[str, Playbook] = {
         ),
         output_sections=("告警与访问掩码", "源进程树", "关联取证事件", "离线 IOC 结果", "研判结论与盲区"),
         guidance=(
-            "优先使用蓝队只读工具，结合 granted_access、路径与签名综合判断误报（如合法 EDR/杀软），"
-            "不要凭单条 LSASS 访问直接判定高危入侵，证据齐备后及时收束。"
+            "优先使用蓝队只读工具，无明确本地文件需求时不要调用 list_dir / read_file / system_info，"
+            "结合 granted_access、路径与签名综合判断误报（如合法 EDR/杀软），"
+            "不要凭单条 LSASS 访问直接判定高危入侵，证据齐备后立即收束总结。"
         ),
     ),
     "persistence": Playbook(
@@ -106,7 +107,8 @@ _BUILTIN_PLAYBOOKS: dict[str, Playbook] = {
         ),
         output_sections=("持久化载体摘要", "创建者进程树", "关联行为与解码结果", "离线 IOC 结果", "研判结论与复核建议"),
         guidance=(
-            "优先使用蓝队只读工具，结合签名与运维命名判断良性误报；"
+            "优先使用蓝队只读工具，无明确本地文件需求时不要调用 list_dir / read_file / system_info，"
+            "结合签名与运维命名判断良性误报；证据齐备后立即收束总结。"
             "只给出人工复核与只读核查建议，不假设已执行任何清理处置。"
         ),
     ),
