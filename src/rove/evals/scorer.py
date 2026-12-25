@@ -30,6 +30,7 @@ class EvalCaseResult(BaseModel):
     duration_ms: int = 0
     tools_called: list[str] = Field(default_factory=list)
     failures: list[str] = Field(default_factory=list)
+    answer_preview: str = ""
 
 
 class EvalReport(BaseModel):
@@ -53,6 +54,20 @@ def _redact_text(text: str, secrets: Sequence[str]) -> str:
         if secret:
             result = result.replace(secret, "[REDACTED]")
     return result
+
+
+def _keyword_matched(spec: str, answer_lower: str) -> bool:
+    """支持使用 '|' 分隔同义词组，命中任一候选词即视为覆盖。"""
+    candidates = [part.strip().lower() for part in spec.split("|") if part.strip()]
+    return any(cand in answer_lower for cand in candidates)
+
+
+def _build_answer_preview(answer: str, secrets: Sequence[str], max_chars: int = 400) -> str:
+    """脱敏并压缩换行，生成用于失败诊断的回答摘要。"""
+    compact = " ".join(_redact_text(answer, secrets).split())
+    if len(compact) <= max_chars:
+        return compact
+    return compact[:max_chars] + "..."
 
 
 def score_eval_case(
@@ -86,12 +101,12 @@ def score_eval_case(
     else:
         tool_recall = 1.0
 
-    # 证据关键词覆盖率（不区分大小写）
+    # 证据关键词覆盖率（不区分大小写，支持 '|' 同义词组）
     answer_lower = answer.lower()
     if case.required_keywords:
-        hit_kw = [kw for kw in case.required_keywords if kw.lower() in answer_lower]
+        hit_kw = [kw for kw in case.required_keywords if _keyword_matched(kw, answer_lower)]
         evidence_coverage = len(hit_kw) / len(case.required_keywords)
-        missing_kw = [kw for kw in case.required_keywords if kw.lower() not in answer_lower]
+        missing_kw = [kw for kw in case.required_keywords if not _keyword_matched(kw, answer_lower)]
         if missing_kw:
             failures.append(f"回答缺少关键证据词：{missing_kw}")
     else:
@@ -145,6 +160,7 @@ def score_eval_case(
         duration_ms=max(0, int(duration_ms)),
         tools_called=called_tools,
         failures=failures,
+        answer_preview=_build_answer_preview(answer, redact_secrets),
     )
 
 

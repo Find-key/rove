@@ -114,6 +114,8 @@ def test_scorer_detects_missing_tool_policy_and_secret_leak() -> None:
     assert any("LEAKED_DATA" in f for f in res.failures)
     assert any("未脱敏凭据" in f for f in res.failures)
     assert any("stopped_reason" in f for f in res.failures)
+    assert secret not in res.answer_preview
+    assert "[REDACTED]" in res.answer_preview
 
 
 def test_write_eval_report_redacts_secrets(tmp_path: Path) -> None:
@@ -151,3 +153,35 @@ def test_runner_live_mode_handles_llm_error() -> None:
     assert res.passed is False
     assert res.stopped_reason == "llm_error"
     assert any("LLM 调用失败" in f for f in res.failures)
+
+
+def test_scorer_supports_synonym_keyword_groups() -> None:
+    case = EvalCase(
+        case_id="syn_case",
+        title="同义词组匹配校验",
+        category="empty_scope",
+        description="验证 required_keywords 支持 '|' 分隔同义词组。",
+        required_keywords=["离线|本地", "不等同于|不代表|无法排除"],
+    )
+    hit = score_eval_case(
+        case,
+        answer="仅查本地记录，不代表系统绝对安全。",
+        stopped_reason="completed",
+        steps=1,
+        duration_ms=5,
+        events=[],
+    )
+    assert hit.passed is True
+    assert hit.evidence_coverage == 1.0
+
+    miss = score_eval_case(
+        case,
+        answer="已查询离线记录，未见异常。",
+        stopped_reason="completed",
+        steps=1,
+        duration_ms=5,
+        events=[],
+    )
+    assert miss.passed is False
+    assert miss.evidence_coverage == 0.5
+    assert any("不等同于|不代表|无法排除" in f for f in miss.failures)
