@@ -169,6 +169,11 @@ class QueryEventsInput(BaseModel):
     image_contains: str | None = Field(default=None, description="按进程映像路径子串过滤（仅作数据）")
     cmdline_contains: str | None = Field(default=None, description="按命令行子串过滤")
     dest_ip: str | None = Field(default=None, description="按目标 IP 过滤")
+    source_ip: str | None = Field(default=None, description="按源 IP 过滤（如登录事件 4624/4625）")
+    target_object_contains: str | None = Field(default=None, description="按注册表 TargetObject 子串过滤")
+    target_image_contains: str | None = Field(default=None, description="按目标进程路径 TargetImage 子串过滤")
+    service_name_contains: str | None = Field(default=None, description="按服务名 ServiceName 子串过滤")
+    task_name_contains: str | None = Field(default=None, description="按计划任务名 TaskName 子串过滤")
     start_ts: str | None = Field(default=None, description="起始时间戳（含）")
     end_ts: str | None = Field(default=None, description="结束时间戳（含）")
     limit: int = Field(default=50, ge=1, le=200, description="最多返回的事件条数")
@@ -202,16 +207,16 @@ class QueryEventsTool(Tool):
 
         lines = [f"events ({filters}): total={res['total']}, returned={res['returned']}"]
         for ev in res["items"]:
-            extra = " ".join(
-                part
-                for part in (
-                    f"cmd={ev['command_line']}" if ev["command_line"] else "",
-                    f"file={ev['target_filename']}" if ev["target_filename"] else "",
-                    f"dest={ev['dest_ip']}:{ev['dest_port'] or '-'}" if ev["dest_ip"] else "",
-                    f"dns={ev['dns_query']}" if ev["dns_query"] else "",
-                )
-                if part
+            kv = (
+                ("cmd", ev["command_line"]), ("file", ev["target_filename"]),
+                ("dest", f"{ev['dest_ip']}:{ev['dest_port'] or '-'}" if ev["dest_ip"] else ""),
+                ("dns", ev["dns_query"]), ("reg", ev.get("target_object")),
+                ("details", ev.get("details")), ("target_img", ev.get("target_image")),
+                ("access", ev.get("granted_access")), ("src_ip", ev.get("source_ip")),
+                ("logon", ev.get("logon_type")), ("svc", ev.get("service_name")),
+                ("task", ev.get("task_name")),
             )
+            extra = " ".join(f"{k}={v}" for k, v in kv if v)
             lines.append(
                 f"- {ev['ts']} | host={ev['host']} | eid={ev['event_id']} "
                 f"| guid={ev['process_guid'] or '-'} | image={ev['image'] or '-'} | {extra}"

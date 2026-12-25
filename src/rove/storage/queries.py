@@ -130,6 +130,11 @@ def query_events(
     image_contains: str | None = None,
     cmdline_contains: str | None = None,
     dest_ip: str | None = None,
+    source_ip: str | None = None,
+    target_object_contains: str | None = None,
+    target_image_contains: str | None = None,
+    service_name_contains: str | None = None,
+    task_name_contains: str | None = None,
     start_ts: str | None = None,
     end_ts: str | None = None,
     limit: int = 50,
@@ -138,24 +143,34 @@ def query_events(
     clauses: list[str] = []
     params: list[Any] = []
 
-    if host and host.strip():
-        clauses.append("LOWER(host) = LOWER(?)")
-        params.append(host.strip())
+    exact_filters = (
+        ("LOWER(host) = LOWER(?)", host),
+        ("LOWER(process_guid) = LOWER(?)", process_guid),
+        ("LOWER(dest_ip) = LOWER(?)", dest_ip),
+        ("LOWER(source_ip) = LOWER(?)", source_ip),
+    )
+    for sql_clause, val in exact_filters:
+        if val and val.strip():
+            clauses.append(sql_clause)
+            params.append(val.strip())
+
     if event_id is not None:
         clauses.append("event_id = ?")
         params.append(event_id)
-    if process_guid and process_guid.strip():
-        clauses.append("LOWER(process_guid) = LOWER(?)")
-        params.append(process_guid.strip())
-    if image_contains and image_contains.strip():
-        clauses.append("image LIKE ? ESCAPE '\\'")
-        params.append(_like_pattern(image_contains.strip()))
-    if cmdline_contains and cmdline_contains.strip():
-        clauses.append("command_line LIKE ? ESCAPE '\\'")
-        params.append(_like_pattern(cmdline_contains.strip()))
-    if dest_ip and dest_ip.strip():
-        clauses.append("LOWER(dest_ip) = LOWER(?)")
-        params.append(dest_ip.strip())
+
+    like_filters = (
+        ("image LIKE ? ESCAPE '\\'", image_contains),
+        ("command_line LIKE ? ESCAPE '\\'", cmdline_contains),
+        ("target_object LIKE ? ESCAPE '\\'", target_object_contains),
+        ("target_image LIKE ? ESCAPE '\\'", target_image_contains),
+        ("service_name LIKE ? ESCAPE '\\'", service_name_contains),
+        ("task_name LIKE ? ESCAPE '\\'", task_name_contains),
+    )
+    for sql_clause, val in like_filters:
+        if val and val.strip():
+            clauses.append(sql_clause)
+            params.append(_like_pattern(val.strip()))
+
     if start_ts and start_ts.strip():
         clauses.append("ts >= ?")
         params.append(start_ts.strip())
@@ -170,7 +185,9 @@ def query_events(
             rows = conn.execute(
                 f"SELECT event_uid, ts, os, host, source, event_id, user_name, image, "
                 f"command_line, process_id, process_guid, parent_image, parent_guid, "
-                f"target_filename, dest_ip, dest_port, dns_query, hashes "
+                f"target_filename, dest_ip, dest_port, dns_query, hashes, "
+                f"target_object, details, target_image, granted_access, signed, signature, "
+                f"source_ip, logon_type, service_name, task_name "
                 f"FROM events{where_sql} ORDER BY ts ASC, id ASC LIMIT ?",
                 [*params, limit],
             ).fetchall()
@@ -217,10 +234,11 @@ def lookup_ioc_offline(
             event_hits = int(
                 conn.execute(
                     "SELECT COUNT(*) FROM events WHERE LOWER(dest_ip) = LOWER(?) "
+                    "OR LOWER(source_ip) = LOWER(?) "
                     "OR LOWER(dns_query) = LOWER(?) "
                     "OR LOWER(hashes) LIKE LOWER(?) ESCAPE '\\' "
                     "OR LOWER(command_line) LIKE LOWER(?) ESCAPE '\\'",
-                    (cleaned, cleaned, pattern, pattern),
+                    (cleaned, cleaned, cleaned, pattern, pattern),
                 ).fetchone()[0]
             )
             alert_hits = int(

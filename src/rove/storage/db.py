@@ -11,96 +11,16 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from rove.storage.schema import (
+    INSERT_ALERT_SQL,
+    INSERT_EVENT_SQL,
+    INSERT_IOC_SQL,
+    SCHEMA_SQL,
+    apply_event_migrations,
+)
+
 IOCType = Literal["sha256", "md5", "sha1", "ip", "domain", "url"]
 _ALLOWED_TABLES: tuple[str, ...] = ("events", "alerts", "iocs")
-
-_SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    event_uid TEXT NOT NULL UNIQUE,
-    ts TEXT NOT NULL,
-    os TEXT NOT NULL DEFAULT 'windows',
-    host TEXT NOT NULL DEFAULT '',
-    source TEXT NOT NULL DEFAULT 'sysmon',
-    event_id INTEGER,
-    user_name TEXT NOT NULL DEFAULT '',
-    image TEXT NOT NULL DEFAULT '',
-    command_line TEXT NOT NULL DEFAULT '',
-    process_id INTEGER,
-    process_guid TEXT NOT NULL DEFAULT '',
-    parent_image TEXT NOT NULL DEFAULT '',
-    parent_command_line TEXT NOT NULL DEFAULT '',
-    parent_guid TEXT NOT NULL DEFAULT '',
-    target_filename TEXT NOT NULL DEFAULT '',
-    dest_ip TEXT NOT NULL DEFAULT '',
-    dest_port INTEGER,
-    dns_query TEXT NOT NULL DEFAULT '',
-    hashes TEXT NOT NULL DEFAULT '',
-    raw_json TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS alerts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    alert_id TEXT NOT NULL UNIQUE,
-    ts TEXT NOT NULL,
-    os TEXT NOT NULL DEFAULT 'windows',
-    host TEXT NOT NULL DEFAULT '',
-    rule_id TEXT NOT NULL DEFAULT '',
-    rule_title TEXT NOT NULL,
-    severity TEXT NOT NULL DEFAULT 'medium',
-    status TEXT NOT NULL DEFAULT 'open',
-    tags_json TEXT NOT NULL DEFAULT '[]',
-    process_guid TEXT NOT NULL DEFAULT '',
-    image TEXT NOT NULL DEFAULT '',
-    command_line TEXT NOT NULL DEFAULT '',
-    dest_ip TEXT NOT NULL DEFAULT '',
-    raw_json TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS iocs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    indicator TEXT NOT NULL UNIQUE,
-    ioc_type TEXT NOT NULL,
-    threat_label TEXT NOT NULL DEFAULT '',
-    confidence TEXT NOT NULL DEFAULT 'medium',
-    source TEXT NOT NULL DEFAULT '',
-    raw_json TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
-CREATE INDEX IF NOT EXISTS idx_events_host ON events(host);
-CREATE INDEX IF NOT EXISTS idx_events_event_id ON events(event_id);
-CREATE INDEX IF NOT EXISTS idx_events_process_guid ON events(process_guid);
-CREATE INDEX IF NOT EXISTS idx_events_parent_guid ON events(parent_guid);
-CREATE INDEX IF NOT EXISTS idx_events_dest_ip ON events(dest_ip);
-CREATE INDEX IF NOT EXISTS idx_alerts_severity ON alerts(severity);
-CREATE INDEX IF NOT EXISTS idx_alerts_host ON alerts(host);
-CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status);
-CREATE INDEX IF NOT EXISTS idx_alerts_process_guid ON alerts(process_guid);
-CREATE INDEX IF NOT EXISTS idx_iocs_type ON iocs(ioc_type);
-"""
-
-_INSERT_EVENT_SQL = """
-INSERT OR IGNORE INTO events (
-    event_uid, ts, os, host, source, event_id, user_name,
-    image, command_line, process_id, process_guid,
-    parent_image, parent_command_line, parent_guid,
-    target_filename, dest_ip, dest_port, dns_query, hashes, raw_json
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-"""
-
-_INSERT_ALERT_SQL = """
-INSERT OR IGNORE INTO alerts (
-    alert_id, ts, os, host, rule_id, rule_title, severity, status,
-    tags_json, process_guid, image, command_line, dest_ip, raw_json
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-"""
-
-_INSERT_IOC_SQL = """
-INSERT OR IGNORE INTO iocs (
-    indicator, ioc_type, threat_label, confidence, source, raw_json
-) VALUES (?, ?, ?, ?, ?, ?)
-"""
 
 
 class StorageError(ValueError):
@@ -108,7 +28,7 @@ class StorageError(ValueError):
 
 
 class EventRecord(BaseModel):
-    """平台无关的归一化终端事件记录。"""
+    """平台无关的归一化终端事件记录（含 Windows EDR 高频取证字段）。"""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -131,6 +51,16 @@ class EventRecord(BaseModel):
     dest_port: int | None = None
     dns_query: str = ""
     hashes: str = ""
+    target_object: str = ""
+    details: str = ""
+    target_image: str = ""
+    granted_access: str = ""
+    signed: str = ""
+    signature: str = ""
+    source_ip: str = ""
+    logon_type: str = ""
+    service_name: str = ""
+    task_name: str = ""
     raw_json: str
 
 
@@ -180,7 +110,7 @@ class IngestStats(BaseModel):
 
 
 class RoveDatabase:
-    """封装单文件 SQLite 连接、表结构初始化与参数化批量写入。"""
+    """封装单文件 SQLite 连接、表结构初始化、平滑迁移与参数化批量写入。"""
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path.expanduser().resolve()
@@ -196,10 +126,11 @@ class RoveDatabase:
             raise StorageError(f"无法打开 SQLite 数据库 ({self.db_path}): {exc}") from exc
 
     def init_schema(self) -> None:
-        """幂等初始化 events、alerts、iocs 表结构与查询索引。"""
+        """幂等初始化 events、alerts、iocs 表结构并自动迁移旧库缺失列。"""
         try:
             with closing(self.connect()) as conn:
-                conn.executescript(_SCHEMA_SQL)
+                conn.executescript(SCHEMA_SQL)
+                apply_event_migrations(conn)
                 conn.commit()
         except sqlite3.Error as exc:
             raise StorageError(f"初始化数据库表结构失败：{exc}") from exc
@@ -227,53 +158,29 @@ class RoveDatabase:
         """幂等批量写入归一化事件记录。"""
         rows = [
             (
-                r.event_uid,
-                r.ts,
-                r.os,
-                r.host,
-                r.source,
-                r.event_id,
-                r.user_name,
-                r.image,
-                r.command_line,
-                r.process_id,
-                r.process_guid,
-                r.parent_image,
-                r.parent_command_line,
-                r.parent_guid,
-                r.target_filename,
-                r.dest_ip,
-                r.dest_port,
-                r.dns_query,
-                r.hashes,
-                r.raw_json,
+                r.event_uid, r.ts, r.os, r.host, r.source, r.event_id, r.user_name,
+                r.image, r.command_line, r.process_id, r.process_guid,
+                r.parent_image, r.parent_command_line, r.parent_guid,
+                r.target_filename, r.dest_ip, r.dest_port, r.dns_query, r.hashes,
+                r.target_object, r.details, r.target_image, r.granted_access,
+                r.signed, r.signature, r.source_ip, r.logon_type,
+                r.service_name, r.task_name, r.raw_json,
             )
             for r in records
         ]
-        return self._insert_rows(_INSERT_EVENT_SQL, rows)
+        return self._insert_rows(INSERT_EVENT_SQL, rows)
 
     def insert_alerts(self, records: Sequence[AlertRecord]) -> tuple[int, int]:
         """幂等批量写入归一化告警记录。"""
         rows = [
             (
-                r.alert_id,
-                r.ts,
-                r.os,
-                r.host,
-                r.rule_id,
-                r.rule_title,
-                r.severity,
-                r.status,
-                json.dumps(r.tags, ensure_ascii=False),
-                r.process_guid,
-                r.image,
-                r.command_line,
-                r.dest_ip,
-                r.raw_json,
+                r.alert_id, r.ts, r.os, r.host, r.rule_id, r.rule_title, r.severity,
+                r.status, json.dumps(r.tags, ensure_ascii=False), r.process_guid,
+                r.image, r.command_line, r.dest_ip, r.raw_json,
             )
             for r in records
         ]
-        return self._insert_rows(_INSERT_ALERT_SQL, rows)
+        return self._insert_rows(INSERT_ALERT_SQL, rows)
 
     def insert_iocs(self, records: Sequence[IOCRecord]) -> tuple[int, int]:
         """幂等批量写入离线 IOC 记录。"""
@@ -281,7 +188,7 @@ class RoveDatabase:
             (r.indicator, r.ioc_type, r.threat_label, r.confidence, r.source, r.raw_json)
             for r in records
         ]
-        return self._insert_rows(_INSERT_IOC_SQL, rows)
+        return self._insert_rows(INSERT_IOC_SQL, rows)
 
     def table_counts(self) -> dict[str, int]:
         """仅统计固定白名单表（events、alerts、iocs）的记录总数。"""
