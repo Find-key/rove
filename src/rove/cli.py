@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from rove.agent.loop import DEFAULT_SYSTEM_PROMPT, AgentLoop
+from rove.cli_batch import cmd_triage_batch, register_batch_subparser
 from rove.cli_blueteam import cmd_ingest, cmd_triage, register_blueteam_subparsers, resolve_db_path
 from rove.cli_evals import cmd_eval_list, cmd_eval_run, register_eval_subparsers
 from rove.cli_ops import cmd_clean, cmd_trace_list, cmd_trace_show
@@ -98,8 +99,9 @@ def _build_parser() -> argparse.ArgumentParser:
     trace_show = trace_sub.add_parser("show", help="按步骤回放指定 run_id 的轨迹。")
     trace_show.add_argument("run_id", help="要回放的运行标识。")
 
-    # Phase 2 蓝队命令（ingest / triage）
+    # Phase 2 蓝队命令（ingest / triage）与 Phase 5 批量研判命令（triage-batch）
     register_blueteam_subparsers(subparsers)
+    register_batch_subparser(subparsers)
 
     # Phase 3 离线评测命令（eval list / eval run）
     register_eval_subparsers(subparsers)
@@ -221,6 +223,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_steps_arg=args.max_steps,
             workspace_arg=args.workspace,
             report_arg=args.report,
+            loop_builder=_build_agent_loop,
+            workspace_resolver=_resolve_workspace_override,
+        )
+    if args.command == "triage-batch":
+        return cmd_triage_batch(
+            db_arg=args.db,
+            severity=args.severity,
+            host=args.host,
+            status=args.status,
+            limit=args.limit,
+            playbook_name=args.playbook,
+            max_steps_arg=args.max_steps,
+            workspace_arg=args.workspace,
+            report_dir_arg=args.report_dir,
+            summary_arg=args.summary,
+            dedupe=args.dedupe,
             loop_builder=_build_agent_loop,
             workspace_resolver=_resolve_workspace_override,
         )
