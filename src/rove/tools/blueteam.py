@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rove.storage.db import RoveDatabase, StorageError
 from rove.storage.queries import build_process_tree, lookup_ioc_offline, query_alerts, query_events
 from rove.tools.base import Tool, ToolContext, ToolOutput
+from rove.tools.blueteam_advanced import register_advanced_blueteam_tools
 from rove.tools.builtins import create_default_registry
 from rove.tools.decode import DecodeCommandTool
 from rove.tools.registry import ToolRegistry
@@ -280,13 +281,13 @@ class LookupIOCTool(Tool):
 
 
 def register_blueteam_tools(registry: ToolRegistry, db: RoveDatabase) -> ToolRegistry:
-    """向已有 ToolRegistry 注册 Phase 2/4 蓝队只读工具（含静态 decode_command）。"""
+    """向已有 ToolRegistry 注册 Phase 2/4/5 蓝队只读工具（含静态解码与横向关联）。"""
     registry.register(ListAlertsTool(db))
     registry.register(GetProcessTreeTool(db))
     registry.register(QueryEventsTool(db))
     registry.register(LookupIOCTool(db))
     registry.register(DecodeCommandTool())
-    return registry
+    return register_advanced_blueteam_tools(registry, db)
 
 
 def create_blueteam_registry(db: RoveDatabase) -> ToolRegistry:

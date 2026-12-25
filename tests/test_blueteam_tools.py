@@ -34,8 +34,18 @@ def test_blueteam_registry_contracts_and_no_network_imports(tmp_path: Path) -> N
         "query_events",
         "lookup_ioc",
         "decode_command",
+        "get_host_timeline",
+        "correlate_lateral_movement",
     ]
-    for name in ("list_alerts", "get_process_tree", "query_events", "lookup_ioc", "decode_command"):
+    for name in (
+        "list_alerts",
+        "get_process_tree",
+        "query_events",
+        "lookup_ioc",
+        "decode_command",
+        "get_host_timeline",
+        "correlate_lateral_movement",
+    ):
         tool = registry.get(name)
         assert tool is not None
         assert tool.read_only is True
@@ -43,7 +53,13 @@ def test_blueteam_registry_contracts_and_no_network_imports(tmp_path: Path) -> N
 
     # AST 守卫：蓝队工具与查询层不得导入任何网络模块或 openai SDK
     src_root = Path(__file__).resolve().parent.parent / "src" / "rove"
-    for rel in (Path("tools/blueteam.py"), Path("storage/queries.py"), Path("storage/process_tree.py")):
+    for rel in (
+        Path("tools/blueteam.py"),
+        Path("tools/blueteam_advanced.py"),
+        Path("storage/queries.py"),
+        Path("storage/process_tree.py"),
+        Path("storage/timeline.py"),
+    ):
         tree = ast.parse((src_root / rel).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):

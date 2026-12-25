@@ -13,6 +13,13 @@ from rove.tools.blueteam import (
     create_blueteam_registry,
     register_blueteam_tools,
 )
+from rove.tools.blueteam_advanced import (
+    CorrelateLateralMovementInput,
+    CorrelateLateralMovementTool,
+    GetHostTimelineInput,
+    GetHostTimelineTool,
+    register_advanced_blueteam_tools,
+)
 from rove.tools.builtins import (
     ListDirInput,
     ListDirTool,
@@ -26,8 +33,12 @@ from rove.tools.decode import DecodeCommandInput, DecodeCommandTool
 from rove.tools.registry import ToolRegistrationError, ToolRegistry
 
 __all__ = [
+    "CorrelateLateralMovementInput",
+    "CorrelateLateralMovementTool",
     "DecodeCommandInput",
     "DecodeCommandTool",
+    "GetHostTimelineInput",
+    "GetHostTimelineTool",
     "GetProcessTreeInput",
     "GetProcessTreeTool",
     "ListAlertsInput",
@@ -49,5 +60,6 @@ __all__ = [
     "ToolRegistry",
     "create_blueteam_registry",
     "create_default_registry",
+    "register_advanced_blueteam_tools",
     "register_blueteam_tools",
 ]

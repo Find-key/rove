@@ -17,6 +17,7 @@ from rove.storage.queries import (
     query_alerts,
     query_events,
 )
+from rove.storage.timeline import correlate_lateral_movement, query_host_timeline
 
 __all__ = [
     "AlertRecord",
@@ -26,6 +27,7 @@ __all__ = [
     "RoveDatabase",
     "StorageError",
     "build_process_tree",
+    "correlate_lateral_movement",
     "get_alert_by_id",
     "ingest_alerts",
     "ingest_events",
@@ -34,4 +36,5 @@ __all__ = [
     "lookup_ioc_offline",
     "query_alerts",
     "query_events",
+    "query_host_timeline",
 ]
