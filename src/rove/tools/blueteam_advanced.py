@@ -101,7 +101,10 @@ class CorrelateLateralMovementTool(Tool):
     """关联远程登录、显式凭据、服务/任务创建与横向工具，提取跳板关系。"""
 
     name = "correlate_lateral_movement"
-    description = "关联离线库中的 4624/4625/4648/7045/4698 与 SMB/RDP/WinRM/PsExec 线索，输出跳板关系与受影响主机。"
+    description = (
+        "关联离线库中的 4624/4625/4648/7045/4698 与 SMB/RDP/WinRM/PsExec 线索，输出跳板关系与受影响主机；"
+        "仅在存在远程登录、跨主机或横向移动线索时调用，常规单主机研判无需调用。"
+    )
     input_model = CorrelateLateralMovementInput
     read_only = True
     timeout_sec = 10.0
