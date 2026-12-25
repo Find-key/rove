@@ -22,9 +22,12 @@ from rove.tools.builtins import (
     SystemInfoTool,
     create_default_registry,
 )
+from rove.tools.decode import DecodeCommandInput, DecodeCommandTool
 from rove.tools.registry import ToolRegistrationError, ToolRegistry
 
 __all__ = [
+    "DecodeCommandInput",
+    "DecodeCommandTool",
     "GetProcessTreeInput",
     "GetProcessTreeTool",
     "ListAlertsInput",

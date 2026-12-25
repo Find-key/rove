@@ -33,8 +33,9 @@ def test_blueteam_registry_contracts_and_no_network_imports(tmp_path: Path) -> N
         "get_process_tree",
         "query_events",
         "lookup_ioc",
+        "decode_command",
     ]
-    for name in ("list_alerts", "get_process_tree", "query_events", "lookup_ioc"):
+    for name in ("list_alerts", "get_process_tree", "query_events", "lookup_ioc", "decode_command"):
         tool = registry.get(name)
         assert tool is not None
         assert tool.read_only is True

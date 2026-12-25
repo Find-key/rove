@@ -168,7 +168,7 @@ def test_e2e_ingest_triage_and_trace_replay_offline(
 
     # 校验系统提示词包含剧本步骤与只读红线，初始告警提示词中和了 </tool_output>
     first_messages, first_tools = mock_llm.calls[0]
-    assert first_tools is not None and len(first_tools) == 7
+    assert first_tools is not None and len(first_tools) == 8
     assert "告警研判剧本" in first_messages[0].content
     assert "只读边界" in first_messages[0].content
     assert r"<\/tool_output>" in first_messages[1].content
@@ -220,5 +220,5 @@ def test_cli_ask_with_explicit_db_and_playbook(
     assert code == 0
     assert "已按可疑进程剧本完成分析" in out
     first_messages, first_tools = mock_llm.calls[0]
-    assert first_tools is not None and len(first_tools) == 7
+    assert first_tools is not None and len(first_tools) == 8
     assert "可疑进程排查剧本" in first_messages[0].content
