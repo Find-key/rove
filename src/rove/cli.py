@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from rove.agent.loop import DEFAULT_SYSTEM_PROMPT, AgentLoop
+from rove.agent.progress import format_run_metrics, make_stderr_progress_printer
 from rove.cli_batch import cmd_triage_batch, register_batch_subparser
 from rove.cli_blueteam import cmd_ingest, cmd_triage, register_blueteam_subparsers, resolve_db_path
 from rove.cli_evals import cmd_eval_list, cmd_eval_run, register_eval_subparsers
@@ -141,13 +142,14 @@ def _cmd_ask(
         loop = _build_agent_loop(
             config, workspace=workspace, max_steps=step_limit, db_path=db_path, playbook_name=playbook_arg
         )
-        result = loop.run(prompt)
+        result = loop.run(prompt, on_event=make_stderr_progress_printer())
     except (ConfigError, PlaybookError, LLMError, ValueError) as exc:
         print(f"执行失败：{exc}", file=sys.stderr)
         return 1
 
     print(result.answer)
     print(f"\nstopped_reason: {result.stopped_reason}")
+    print(format_run_metrics(result.usage, result.duration_ms))
     print(f"run_id: {result.run_id}")
     return 0
 
@@ -248,6 +250,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             report_dir_arg=args.report_dir,
             summary_arg=args.summary,
             dedupe=args.dedupe,
+            skip_triaged=args.skip_triaged,
             loop_builder=_build_agent_loop,
             workspace_resolver=_resolve_workspace_override,
         )

@@ -9,20 +9,24 @@ from collections.abc import Callable
 from pathlib import Path
 
 from rove.agent.loop import AgentLoop
+from rove.agent.progress import format_run_metrics, make_stderr_progress_printer
 from rove.config import DEFAULT_DB_PATH, ConfigError, RoveConfig, load_config, parse_env_file
 from rove.llm.base import LLMError
 from rove.playbooks import PlaybookError, build_triage_prompt, get_playbook, resolve_playbook_for_alert
 from rove.reports import build_soc_report, write_soc_report
+from rove.reports.soc_report import _infer_verdict
 from rove.storage import (
     IngestStats,
     RoveDatabase,
     StorageError,
+    TriageRunRecord,
     get_alert_by_id,
     ingest_alerts,
     ingest_events,
     ingest_evtx,
     ingest_evtx_dir,
     ingest_iocs,
+    record_triage_run,
 )
 from rove.trace import load_trace_events
 
@@ -141,7 +145,11 @@ def cmd_triage(
             force_blueteam=True,
             playbook_name=playbook.name,
         )
-        result = loop.run(build_triage_prompt(alert, playbook))
+        result = loop.run(
+            build_triage_prompt(alert, playbook),
+            on_event=make_stderr_progress_printer(),
+        )
+        verdict = _infer_verdict(result.answer, result.stopped_reason)
         report_path: Path | None = None
         if report_arg is not None:
             events = load_trace_events(config.trace_dir, result.run_id)
@@ -155,7 +163,21 @@ def cmd_triage(
                 events=events,
                 redact_secrets=[config.api_key],
             )
+            verdict = report.verdict
             report_path = write_soc_report(report, Path(report_arg), redact_secrets=[config.api_key])
+        record_triage_run(
+            RoveDatabase(db_path),
+            TriageRunRecord(
+                alert_id=alert_id,
+                run_id=result.run_id,
+                playbook=playbook.name,
+                verdict=verdict,
+                stopped_reason=result.stopped_reason,
+                steps=result.steps,
+                total_tokens=result.usage.total_tokens,
+                duration_ms=result.duration_ms,
+            ),
+        )
     except (ConfigError, PlaybookError, StorageError, LLMError, OSError, ValueError) as exc:
         print(f"研判失败：{exc}", file=sys.stderr)
         return 1
@@ -164,6 +186,7 @@ def cmd_triage(
     if route.auto_selected:
         print(f"\nplaybook: {playbook.name} (auto: {route.reason})")
     print(f"\nstopped_reason: {result.stopped_reason}")
+    print(format_run_metrics(result.usage, result.duration_ms))
     print(f"run_id: {result.run_id}")
     if report_path is not None:
         print(f"report_path: {report_path}")

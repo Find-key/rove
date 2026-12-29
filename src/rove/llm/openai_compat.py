@@ -5,7 +5,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from typing import Any, Self
 
 import openai
@@ -21,6 +22,21 @@ from rove.llm.base import (
 )
 
 DEFAULT_TIMEOUT_SEC = 60.0
+DEFAULT_MAX_RETRIES = 3
+DEFAULT_RETRY_BASE_DELAY = 0.5
+
+
+def _is_retryable_openai_error(exc: Exception) -> bool:
+    """判定 OpenAI 兼容接口异常是否属于可重试的限流、超时或服务端临时故障。"""
+    retryable_names = ("RateLimitError", "APITimeoutError", "APIConnectionError", "InternalServerError")
+    if any(
+        isinstance(exc, cls)
+        for name in retryable_names
+        if isinstance((cls := getattr(openai, name, None)), type)
+    ):
+        return True
+    status_code = getattr(exc, "status_code", None)
+    return isinstance(status_code, int) and (status_code == 429 or status_code >= 500)
 
 
 def _redact_secret(text: str, secret: str) -> str:
@@ -142,16 +158,27 @@ class OpenAICompatClient:
         api_key: str,
         model: str,
         timeout: float = DEFAULT_TIMEOUT_SEC,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        retry_base_delay: float = DEFAULT_RETRY_BASE_DELAY,
+        sleep_fn: Callable[[float], None] = time.sleep,
         client: Any | None = None,
     ) -> None:
+        if max_retries < 0:
+            raise ValueError("max_retries 不能为负数。")
+        if retry_base_delay < 0:
+            raise ValueError("retry_base_delay 不能为负数。")
         self.base_url = base_url
         self.model = model
         self.timeout = timeout
+        self.max_retries = max_retries
+        self.retry_base_delay = retry_base_delay
+        self._sleep = sleep_fn
         self._api_key = api_key
+        # 关闭 SDK 内置重试，统一由 Rove 按指数退避策略控制
         self._client = (
             client
             if client is not None
-            else openai.OpenAI(base_url=base_url, api_key=api_key, timeout=timeout)
+            else openai.OpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=0)
         )
 
     @classmethod
@@ -183,10 +210,15 @@ class OpenAICompatClient:
         if tools:
             request_kwargs["tools"] = _serialize_tools(tools)
 
-        try:
-            completion = self._client.chat.completions.create(**request_kwargs)
-        except openai.OpenAIError as exc:
-            safe_msg = _redact_secret(f"LLM 请求失败 ({type(exc).__name__}): {exc}", self._api_key)
-            raise LLMError(safe_msg) from None
+        for attempt in range(self.max_retries + 1):
+            try:
+                completion = self._client.chat.completions.create(**request_kwargs)
+                return _parse_response(completion)
+            except openai.OpenAIError as exc:
+                if _is_retryable_openai_error(exc) and attempt < self.max_retries:
+                    self._sleep(self.retry_base_delay * (2**attempt))
+                    continue
+                safe_msg = _redact_secret(f"LLM 请求失败 ({type(exc).__name__}): {exc}", self._api_key)
+                raise LLMError(safe_msg) from None
 
-        return _parse_response(completion)
+        raise LLMError("LLM 请求重试已耗尽。")

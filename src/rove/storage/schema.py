@@ -87,6 +87,20 @@ CREATE TABLE IF NOT EXISTS iocs (
     raw_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS triage_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    alert_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    playbook TEXT NOT NULL,
+    verdict TEXT NOT NULL DEFAULT 'inconclusive',
+    stopped_reason TEXT NOT NULL DEFAULT 'completed',
+    steps INTEGER NOT NULL DEFAULT 0,
+    total_tokens INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    finished_at TEXT NOT NULL,
+    UNIQUE(alert_id, run_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 CREATE INDEX IF NOT EXISTS idx_events_host ON events(host);
 CREATE INDEX IF NOT EXISTS idx_events_event_id ON events(event_id);
@@ -98,6 +112,7 @@ CREATE INDEX IF NOT EXISTS idx_alerts_host ON alerts(host);
 CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status);
 CREATE INDEX IF NOT EXISTS idx_alerts_process_guid ON alerts(process_guid);
 CREATE INDEX IF NOT EXISTS idx_iocs_type ON iocs(ioc_type);
+CREATE INDEX IF NOT EXISTS idx_triage_runs_alert_id ON triage_runs(alert_id);
 """
 
 INSERT_EVENT_SQL = """
@@ -122,6 +137,13 @@ INSERT_IOC_SQL = """
 INSERT OR IGNORE INTO iocs (
     indicator, ioc_type, threat_label, confidence, source, raw_json
 ) VALUES (?, ?, ?, ?, ?, ?)
+"""
+
+INSERT_TRIAGE_RUN_SQL = """
+INSERT OR IGNORE INTO triage_runs (
+    alert_id, run_id, playbook, verdict, stopped_reason,
+    steps, total_tokens, duration_ms, finished_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 

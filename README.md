@@ -2,7 +2,7 @@
 
 面向安全调查与系统排查的按需运行 CLI Agent（Python `>= 3.12`）。
 
-当前推进 **Phase 6（Windows SOC 工程实用化）**（已完成 Task 6.1–6.2）：在 Phase 1–5 基础上新增流式分批入库、`--evtx-dir` 目录批量导入、CSV/TXT 离线 IOC 导入，以及不消耗 Token、无需 API Key 的 `rove db stats` 与 `rove alerts list` 本地快查命令（详见 [SPEC.md](./SPEC.md)）。
+当前推进 **Phase 6（Windows SOC 工程实用化）**（已完成 Task 6.1–6.3）：在 Phase 1–5 基础上新增流式分批入库、`--evtx-dir` 目录批量导入、CSV/TXT 离线 IOC 导入、零 Token 本地快查命令（`rove db stats` / `rove alerts list`）、LLM 429/5xx 指数退避重试、实时步骤进度（`stderr`）与 Token/耗时统计，以及本地只增 `triage_runs` 表支持的 `triage-batch --skip-triaged` 断点跳过（详见 [SPEC.md](./SPEC.md)）。
 
 ## 核心安全边界
 
@@ -63,8 +63,8 @@ uv run rove alerts list [--db PATH] [--severity SEV] [--host HOST] [--status ope
 # 按排查剧本一键只读研判指定告警（支持 --playbook auto 自动路由），可选导出 SOC 报告（.md 或 .json）
 uv run rove triage <alert_id> [--db PATH] [--playbook alert_triage|auto|NAME] [--max-steps N] [--workspace PATH] [--report report.md]
 
-# 批量只读研判离线告警（支持聚类去重、自动路由、单条容错与 SOC 班次汇总报告）
-uv run rove triage-batch [--db PATH] [--severity SEV] [--host HOST] [--status open] [--limit 20] [--playbook auto|NAME] [--dedupe] [--report-dir DIR] [--summary summary.md]
+# 批量只读研判离线告警（支持聚类去重、自动路由、断点跳过、单条容错与 SOC 班次汇总报告）
+uv run rove triage-batch [--db PATH] [--severity SEV] [--host HOST] [--status open] [--limit 20] [--playbook auto|NAME] [--dedupe] [--skip-triaged] [--report-dir DIR] [--summary summary.md]
 
 # 进入多轮交互模式（支持 /exit、/reset、/trace）
 uv run rove repl [--workspace PATH]

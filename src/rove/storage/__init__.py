@@ -19,6 +19,12 @@ from rove.storage.queries import (
 )
 from rove.storage.stats import query_db_stats
 from rove.storage.timeline import correlate_lateral_movement, query_host_timeline
+from rove.storage.triage_history import (
+    TriageRunRecord,
+    list_triage_runs,
+    list_triaged_alert_ids,
+    record_triage_run,
+)
 
 __all__ = [
     "AlertRecord",
@@ -27,6 +33,7 @@ __all__ = [
     "IngestStats",
     "RoveDatabase",
     "StorageError",
+    "TriageRunRecord",
     "build_process_tree",
     "correlate_lateral_movement",
     "get_alert_by_id",
@@ -36,9 +43,12 @@ __all__ = [
     "ingest_evtx",
     "ingest_evtx_dir",
     "ingest_iocs",
+    "list_triage_runs",
+    "list_triaged_alert_ids",
     "lookup_ioc_offline",
     "query_alerts",
     "query_db_stats",
     "query_events",
     "query_host_timeline",
+    "record_triage_run",
 ]

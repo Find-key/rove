@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from rove.agent.progress import make_stderr_progress_printer
 from rove.cli_blueteam import LoopBuilder, resolve_db_path
 from rove.config import ConfigError, RoveConfig, load_config
 from rove.llm.base import LLMError
@@ -21,7 +22,14 @@ from rove.reports import (
     write_batch_soc_report,
     write_soc_report,
 )
-from rove.storage import RoveDatabase, StorageError, query_alerts
+from rove.storage import (
+    RoveDatabase,
+    StorageError,
+    TriageRunRecord,
+    list_triaged_alert_ids,
+    query_alerts,
+    record_triage_run,
+)
 from rove.trace import load_trace_events
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -55,6 +63,7 @@ def register_batch_subparser(subparsers: argparse._SubParsersAction[argparse.Arg
     p.add_argument("--report-dir", default=None, help="按告警导出单条 Markdown SOC 报告的目录。")
     p.add_argument("--summary", default=None, help="导出班次汇总报告路径（.md 或 .json）。")
     p.add_argument("--dedupe", action="store_true", help="按主机与进程链/规则聚类去重后再研判。")
+    p.add_argument("--skip-triaged", action="store_true", help="跳过本地 triage_runs 中已研判过的告警（断点续跑）。")
 
 
 def _format_batch_table(items: list[BatchTriageItem]) -> str:
@@ -85,6 +94,7 @@ def cmd_triage_batch(
     report_dir_arg: str | None,
     summary_arg: str | None,
     dedupe: bool,
+    skip_triaged: bool = False,
     loop_builder: LoopBuilder,
     workspace_resolver: Callable[[RoveConfig, str | None], Path],
 ) -> int:
@@ -112,8 +122,26 @@ def cmd_triage_batch(
     matched_alerts = query_res["items"]
     step_limit = config.max_steps if max_steps_arg is None else max_steps_arg
 
+    skipped_triaged = 0
+    if skip_triaged and matched_alerts:
+        try:
+            already_triaged = list_triaged_alert_ids(db)
+        except StorageError as exc:
+            print(f"读取研判历史失败：{exc}", file=sys.stderr)
+            return 1
+        filtered = [a for a in matched_alerts if str(a.get("alert_id") or "") not in already_triaged]
+        skipped_triaged = len(matched_alerts) - len(filtered)
+        matched_alerts = filtered
+        if skipped_triaged > 0:
+            print(f"已跳过 {skipped_triaged} 条历史已研判告警（--skip-triaged）。", file=sys.stderr)
+
     if not matched_alerts:
-        print(f"未匹配到待研判告警（filters={filters}）；仅覆盖本地离线库，未命中不等同于无风险。")
+        msg = (
+            f"全部匹配告警均已在 triage_runs 中研判过（skipped={skipped_triaged}）。"
+            if skipped_triaged > 0
+            else f"未匹配到待研判告警（filters={filters}）；仅覆盖本地离线库，未命中不等同于无风险。"
+        )
+        print(msg)
         if summary_arg is not None:
             empty_report = build_batch_soc_report(
                 filters=filters,
@@ -138,6 +166,8 @@ def cmd_triage_batch(
     )
 
     items: list[BatchTriageItem] = []
+    total_tokens = 0
+    total_duration_ms = 0
     for cluster in clusters:
         alert = cluster.primary_alert
         aid = str(alert.get("alert_id") or "")
@@ -158,7 +188,12 @@ def cmd_triage_batch(
                 force_blueteam=True,
                 playbook_name=playbook.name,
             )
-            result = loop.run(build_triage_prompt(alert, playbook))
+            result = loop.run(
+                build_triage_prompt(alert, playbook),
+                on_event=make_stderr_progress_printer(prefix=f"{aid} "),
+            )
+            total_tokens += result.usage.total_tokens
+            total_duration_ms += result.duration_ms
             events = load_trace_events(config.trace_dir, result.run_id)
             soc_report = build_soc_report(
                 run_id=result.run_id,
@@ -170,6 +205,21 @@ def cmd_triage_batch(
                 events=events,
                 redact_secrets=[config.api_key],
             )
+            for tracked_id in (aid, *cluster.related_alert_ids):
+                if tracked_id:
+                    record_triage_run(
+                        db,
+                        TriageRunRecord(
+                            alert_id=tracked_id,
+                            run_id=result.run_id,
+                            playbook=playbook.name,
+                            verdict=soc_report.verdict,
+                            stopped_reason=result.stopped_reason,
+                            steps=result.steps,
+                            total_tokens=result.usage.total_tokens,
+                            duration_ms=result.duration_ms,
+                        ),
+                    )
             single_report_path: str | None = None
             if report_dir_arg is not None:
                 target = _safe_report_file(Path(report_dir_arg), aid)
@@ -221,6 +271,7 @@ def cmd_triage_batch(
         f"clusters={batch_report.clusters_processed} "
         f"succeeded={batch_report.succeeded} failed={batch_report.failed}"
     )
+    print(f"metrics: duration_ms={total_duration_ms} total_tokens={total_tokens}")
     if summary_arg is not None:
         summary_path = write_batch_soc_report(
             batch_report, Path(summary_arg), redact_secrets=[config.api_key]
