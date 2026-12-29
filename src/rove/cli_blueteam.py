@@ -21,6 +21,7 @@ from rove.storage import (
     ingest_alerts,
     ingest_events,
     ingest_evtx,
+    ingest_evtx_dir,
     ingest_iocs,
 )
 from rove.trace import load_trace_events
@@ -52,8 +53,9 @@ def register_blueteam_subparsers(subparsers: argparse._SubParsersAction[argparse
     ingest_parser = subparsers.add_parser("ingest", help="导入离线 Sysmon/Security/EVTX 事件、告警或 IOC。")
     ingest_parser.add_argument("--events", default=None, help="Sysmon 事件 JSON/JSONL 文件路径。")
     ingest_parser.add_argument("--evtx", default=None, help="原生 Windows .evtx 二进制日志文件路径。")
+    ingest_parser.add_argument("--evtx-dir", default=None, help="递归导入包含原生 .evtx 文件的目录。")
     ingest_parser.add_argument("--alerts", default=None, help="Zircolite/Hayabusa/Chainsaw 告警文件路径。")
-    ingest_parser.add_argument("--iocs", default=None, help="离线 IOC JSON/JSONL 文件路径。")
+    ingest_parser.add_argument("--iocs", default=None, help="离线 IOC 文件路径（支持 JSON/JSONL、CSV、TXT）。")
     ingest_parser.add_argument("--db", default=None, help="覆盖目标 SQLite 数据库路径。")
 
     triage_parser = subparsers.add_parser("triage", help="针对指定 alert_id 执行一键只读研判。")
@@ -79,10 +81,11 @@ def cmd_ingest(
     iocs_path: str | None,
     db_arg: str | None,
     evtx_path: str | None = None,
+    evtx_dir_path: str | None = None,
 ) -> int:
-    """执行离线 JSON/JSONL 或原生 .evtx 数据导入并输出统计结果。"""
-    if not any((events_path, evtx_path, alerts_path, iocs_path)):
-        print("参数错误：至少需要指定 --events、--evtx、--alerts 或 --iocs 之一。", file=sys.stderr)
+    """执行离线 JSON/JSONL/CSV/TXT 或原生 .evtx 单文件/目录流式导入并输出统计结果。"""
+    if not any((events_path, evtx_path, evtx_dir_path, alerts_path, iocs_path)):
+        print("参数错误：至少需要指定 --events、--evtx、--evtx-dir、--alerts 或 --iocs 之一。", file=sys.stderr)
         return 1
     try:
         db = RoveDatabase(resolve_db_path(db_arg))
@@ -91,6 +94,8 @@ def cmd_ingest(
             _print_ingest_stats("events", ingest_events(db, Path(events_path)))
         if evtx_path:
             _print_ingest_stats("evtx", ingest_evtx(db, Path(evtx_path)))
+        if evtx_dir_path:
+            _print_ingest_stats("evtx_dir", ingest_evtx_dir(db, Path(evtx_dir_path)))
         if alerts_path:
             _print_ingest_stats("alerts", ingest_alerts(db, Path(alerts_path)))
         if iocs_path:

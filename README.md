@@ -2,7 +2,7 @@
 
 面向安全调查与系统排查的按需运行 CLI Agent（Python `>= 3.12`）。
 
-当前已完成 **Phase 1–5（Windows EDR & SOC 告警研判与实战进阶）**：无重型框架、默认只读、策略护栏统一收口、标准库 `sqlite3` 离线存储与参数化查询、静态命令解码、自动剧本路由、主机时间线与横向移动关联、批量研判去重与班次汇总报告、12 条回归评测集、隔离单模块 `.evtx` 导入、全过程 JSONL 可审计（详见 [SPEC.md](./SPEC.md)）。
+当前推进 **Phase 6（Windows SOC 工程实用化）**（已完成 Task 6.1–6.2）：在 Phase 1–5 基础上新增流式分批入库、`--evtx-dir` 目录批量导入、CSV/TXT 离线 IOC 导入，以及不消耗 Token、无需 API Key 的 `rove db stats` 与 `rove alerts list` 本地快查命令（详见 [SPEC.md](./SPEC.md)）。
 
 ## 核心安全边界
 
@@ -53,8 +53,12 @@ uv run rove config check
 # 执行单次排查任务（可选挂载离线库与排查剧本）
 uv run rove ask "先列出当前目录，再读取 SPEC.md，总结 Phase 1 的 3 条安全限制" [--max-steps N] [--workspace PATH] [--db PATH] [--playbook NAME]
 
-# 导入离线 Sysmon / Security / 原生 .evtx / Zircolite / Hayabusa / Chainsaw / IOC（无需 API Key）
-uv run rove ingest --events <sysmon.jsonl> --evtx <Sysmon.evtx> --alerts <alerts.json> --iocs <iocs.jsonl> [--db PATH]
+# 导入离线 Sysmon / Security / 原生 .evtx（单文件或目录） / 告警 / IOC（JSON/JSONL/CSV/TXT，无需 API Key）
+uv run rove ingest --events <sysmon.jsonl> --evtx <Sysmon.evtx> --evtx-dir <evtx_dir> --alerts <alerts.json> --iocs <iocs.csv|iocs.txt> [--db PATH]
+
+# 零 Token 本地快查（无需 API Key，先看规模与告警再调模型）
+uv run rove db stats [--db PATH] [--top 10] [--json]
+uv run rove alerts list [--db PATH] [--severity SEV] [--host HOST] [--status open] [--keyword KW] [--limit 30] [--json]
 
 # 按排查剧本一键只读研判指定告警（支持 --playbook auto 自动路由），可选导出 SOC 报告（.md 或 .json）
 uv run rove triage <alert_id> [--db PATH] [--playbook alert_triage|auto|NAME] [--max-steps N] [--workspace PATH] [--report report.md]

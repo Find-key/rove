@@ -11,6 +11,7 @@ from rove.agent.loop import DEFAULT_SYSTEM_PROMPT, AgentLoop
 from rove.cli_batch import cmd_triage_batch, register_batch_subparser
 from rove.cli_blueteam import cmd_ingest, cmd_triage, register_blueteam_subparsers, resolve_db_path
 from rove.cli_evals import cmd_eval_list, cmd_eval_run, register_eval_subparsers
+from rove.cli_inspect import cmd_alerts_list, cmd_db_stats, register_inspect_subparsers
 from rove.cli_ops import cmd_clean, cmd_trace_list, cmd_trace_show
 from rove.config import ConfigError, RoveConfig, load_config
 from rove.llm.base import LLMClient, LLMError, Message
@@ -99,9 +100,10 @@ def _build_parser() -> argparse.ArgumentParser:
     trace_show = trace_sub.add_parser("show", help="按步骤回放指定 run_id 的轨迹。")
     trace_show.add_argument("run_id", help="要回放的运行标识。")
 
-    # Phase 2 蓝队命令（ingest / triage）与 Phase 5 批量研判命令（triage-batch）
+    # Phase 2/5 蓝队命令（ingest / triage / triage-batch）与 Phase 6 零 Token 快查（db / alerts）
     register_blueteam_subparsers(subparsers)
     register_batch_subparser(subparsers)
+    register_inspect_subparsers(subparsers)
 
     # Phase 3 离线评测命令（eval list / eval run）
     register_eval_subparsers(subparsers)
@@ -214,7 +216,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "ask":
         return _cmd_ask(args.prompt, args.max_steps, args.workspace, args.db, args.playbook)
     if args.command == "ingest":
-        return cmd_ingest(args.events, args.alerts, args.iocs, args.db, args.evtx)
+        return cmd_ingest(args.events, args.alerts, args.iocs, args.db, args.evtx, args.evtx_dir)
+    if args.command == "db" and args.db_command == "stats":
+        return cmd_db_stats(args.db, top_n=args.top, as_json=args.as_json)
+    if args.command == "alerts" and args.alerts_command == "list":
+        return cmd_alerts_list(
+            db_arg=args.db, severity=args.severity, host=args.host,
+            status=args.status, keyword=args.keyword, limit=args.limit, as_json=args.as_json,
+        )
     if args.command == "triage":
         return cmd_triage(
             args.alert_id,

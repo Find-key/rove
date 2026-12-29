@@ -354,7 +354,7 @@
 
 ### 11.5 Phase 6 分步任务与验收标准
 - **Task 6.1**：更新 `SPEC.md` 与 `AGENTS.md`，固化 Phase 6 规格与安全边界（当前）。
-- **Task 6.2**：流式分批入库 + `--evtx-dir` + CSV/TXT IOC 导入 + `rove db stats` / `rove alerts list` 零 Token 快查及单测。
+- **Task 6.2**：流式分批入库 + `--evtx-dir` + CSV/TXT IOC 导入 + `rove db stats` / `rove alerts list` 零 Token 快查及单测（已完成）。
 - **Task 6.3**：`OpenAICompatClient` 指数退避重试 + `AgentLoop` 实时步骤进度与 Token 统计 + `triage_runs` 表与 `triage-batch --skip-triaged` 及单测。
 - **Task 6.4**：`rove repl --db` 交互追问（`/alert`、`/stats`）+ 外部自定义剧本与 `baseline.json` / `check_baseline` 工具及单测。
 - **Task 6.5**：端到端离线回归验收、CI 门禁验证与 `README.md` / `SPEC.md` 同步。
