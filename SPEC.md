@@ -12,7 +12,7 @@
 - **Phase 3（已完成）**：构建 **离线研判评测集 (`evals/`)**，量化评估告警证据链完整性、工具调用链、间接提示词注入防御、沙箱拦截与 `max_steps` 熔断行为。
 - **Phase 4（已完成）**：聚焦 **Windows 终端 EDR & SOC 告警研判专项增强**（高频取证字段、多告警源兼容、只读静态命令解码、细分剧本与 SOC 工单报告导出、含误报 FP 的评测集扩充，以及隔离单文件的原生 `.evtx` 导入）。Linux 终端日志适配明确暂缓至后续远期阶段。
 - **Phase 5（已完成）**：聚焦 **Windows SOC 实战进阶**（自动剧本路由、`lateral_movement` 剧本、主机时间线与横向移动关联工具、`rove triage-batch` 批量研判与 SOC 班次汇总报告，以及评测集扩充至 `>= 12` 条）。
-- **Phase 6（当前推进阶段）**：聚焦 **Windows SOC 工程实用化（v1.0）**（流式分批导入与 `--evtx-dir`、CSV/TXT IOC、`rove db stats` / `rove alerts list` 零 Token 快查、实时步骤进度与 Token/耗时统计、API 限流退避重试、本地 `triage_runs` 断点跳过、`rove repl --db` 交互追问、外部剧本与本地 `baseline.json` 环境白名单）。
+- **Phase 6（已完成）**：聚焦 **Windows SOC 工程实用化（v1.0）**（流式分批导入与 `--evtx-dir`、CSV/TXT IOC、`rove db stats` / `rove alerts list` 零 Token 快查、实时步骤进度与 Token/耗时统计、API 限流退避重试、本地 `triage_runs` 断点跳过、`rove repl --db` 交互追问、外部剧本与本地 `baseline.json` 环境白名单）。
 - **设计要求**：核心模块保持领域无关，新能力均通过契约与扩展点挂载，不破坏既有底座。
 
 ---
@@ -352,12 +352,12 @@
 - `rove repl` 支持 `--db PATH` 与 `--playbook NAME`，内置 `/alert <id>`（加载指定告警上下文）与 `/stats`（查看库内概况）。
 - 支持通过配置或参数加载外部自定义剧本目录（JSON 剧本定义）与本地只读环境基线文件（`baseline.json`：合法运维账号、跳板机 IP、受信任签名机构），并新增只读工具 `check_baseline`（`read_only=True`、`path_fields=()`）辅助识别真实环境良性误报。
 
-### 11.5 Phase 6 分步任务与验收标准
-- **Task 6.1**：更新 `SPEC.md` 与 `AGENTS.md`，固化 Phase 6 规格与安全边界（当前）。
+### 11.5 Phase 6 分步任务与验收标准（已完成）
+- **Task 6.1**：更新 `SPEC.md` 与 `AGENTS.md`，固化 Phase 6 规格与安全边界（已完成）。
 - **Task 6.2**：流式分批入库 + `--evtx-dir` + CSV/TXT IOC 导入 + `rove db stats` / `rove alerts list` 零 Token 快查及单测（已完成）。
 - **Task 6.3**：`OpenAICompatClient` 指数退避重试 + `AgentLoop` 实时步骤进度与 Token 统计 + `triage_runs` 表与 `triage-batch --skip-triaged` 及单测（已完成）。
 - **Task 6.4**：`rove repl --db` 交互追问（`/alert`、`/stats`）+ 外部自定义剧本与 `baseline.json` / `check_baseline` 工具及单测（已完成）。
-- **Task 6.5**：端到端离线回归验收、CI 门禁验证与 `README.md` / `SPEC.md` 同步。
+- **Task 6.5**：端到端离线回归验收、CI 门禁验证与 `README.md` / `SPEC.md` 同步（已完成）。
 
 **Phase 6 验收标准**：
 1. 零新增第三方依赖，`pyproject.toml` 与 `uv.lock` 保持不变。

@@ -2,7 +2,7 @@
 
 面向安全调查与系统排查的按需运行 CLI Agent（Python `>= 3.12`）。
 
-当前推进 **Phase 6（Windows SOC 工程实用化）**（已完成 Task 6.1–6.4）：在 Phase 1–5 基础上新增流式分批入库、`--evtx-dir`、CSV/TXT IOC、零 Token 本地快查（`db stats` / `alerts list`）、LLM 429/5xx 指数退避重试、实时步骤进度与 Token/耗时统计、`triage_runs` 断点跳过、`rove repl --db` 交互追问（`/stats`、`/alert`）、外部自定义 JSON 剧本目录及按需挂载的只读 `check_baseline` 环境基线工具（详见 [SPEC.md](./SPEC.md)）。
+当前已完成 **Phase 1–6（Windows EDR & SOC 工程实用化）**：无重型框架、默认只读、`PolicyGuard` 单一收口、流式分批入库（含 `--evtx-dir` 与 CSV/TXT IOC）、零 Token 本地快查（`db stats` / `alerts list`）、API 指数退避重试、实时进度与 Token/耗时统计、本地只增 `triage_runs` 断点跳过、`rove repl --db` 交互追问、外部自定义 JSON 剧本、按需挂载的只读 `check_baseline` 环境基线工具、12 条回归评测集、全仓库架构守卫与 JSONL 轨迹审计（详见 [SPEC.md](./SPEC.md)）。
 
 ## 核心安全边界
 
@@ -52,8 +52,8 @@ uv run rove config check
 # 校验配置（脱敏打印）
 uv run rove config check
 
-# 执行单次排查任务（可选挂载离线库与排查剧本）
-uv run rove ask "先列出当前目录，再读取 SPEC.md，总结 Phase 1 的 3 条安全限制" [--max-steps N] [--workspace PATH] [--db PATH] [--playbook NAME]
+# 执行单次排查任务（可选挂载离线库、外部剧本与环境基线）
+uv run rove ask "先列出当前目录，再读取 SPEC.md，总结 Phase 1 的 3 条安全限制" [--max-steps N] [--workspace PATH] [--db PATH] [--playbook NAME] [--playbooks-dir DIR] [--baseline baseline.json]
 
 # 导入离线 Sysmon / Security / 原生 .evtx（单文件或目录） / 告警 / IOC（JSON/JSONL/CSV/TXT，无需 API Key）
 uv run rove ingest --events <sysmon.jsonl> --evtx <Sysmon.evtx> --evtx-dir <evtx_dir> --alerts <alerts.json> --iocs <iocs.csv|iocs.txt> [--db PATH]
@@ -63,10 +63,10 @@ uv run rove db stats [--db PATH] [--top 10] [--json]
 uv run rove alerts list [--db PATH] [--severity SEV] [--host HOST] [--status open] [--keyword KW] [--limit 30] [--json]
 
 # 按排查剧本一键只读研判指定告警（支持 --playbook auto 自动路由），可选导出 SOC 报告（.md 或 .json）
-uv run rove triage <alert_id> [--db PATH] [--playbook alert_triage|auto|NAME] [--max-steps N] [--workspace PATH] [--report report.md]
+uv run rove triage <alert_id> [--db PATH] [--playbook alert_triage|auto|NAME] [--max-steps N] [--workspace PATH] [--playbooks-dir DIR] [--baseline baseline.json] [--report report.md]
 
 # 批量只读研判离线告警（支持聚类去重、自动路由、断点跳过、单条容错与 SOC 班次汇总报告）
-uv run rove triage-batch [--db PATH] [--severity SEV] [--host HOST] [--status open] [--limit 20] [--playbook auto|NAME] [--dedupe] [--skip-triaged] [--report-dir DIR] [--summary summary.md]
+uv run rove triage-batch [--db PATH] [--severity SEV] [--host HOST] [--status open] [--limit 20] [--playbook auto|NAME] [--playbooks-dir DIR] [--baseline baseline.json] [--dedupe] [--skip-triaged] [--report-dir DIR] [--summary summary.md]
 
 # 进入多轮交互取证模式（支持 /exit、/reset、/trace、/stats、/alert <id>）
 uv run rove repl [--workspace PATH] [--db PATH] [--playbook NAME|auto] [--playbooks-dir DIR] [--baseline baseline.json]
@@ -97,7 +97,10 @@ uv run rove eval run [--mode mock|live] [--case ID] [--category CAT] [--output r
 
 ```bash
 uv run rove ingest --events tests/fixtures/sysmon_events.jsonl --alerts tests/fixtures/zircolite_alerts.json --iocs tests/fixtures/offline_iocs.jsonl
-uv run rove triage alert_win_001
+uv run rove db stats
+uv run rove alerts list
+uv run rove triage alert_win_001 --playbook auto
+uv run rove triage-batch --dedupe --skip-triaged --summary .rove/shift.md
 uv run rove trace list
 ```
 
