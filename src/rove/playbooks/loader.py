@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -149,17 +150,27 @@ _BUILTIN_PLAYBOOKS: dict[str, Playbook] = {
 }
 
 
-def list_playbooks() -> list[Playbook]:
-    """返回全部内置只读排查剧本列表。"""
-    return list(_BUILTIN_PLAYBOOKS.values())
+def _merged_playbooks(playbooks_dir: Path | None) -> dict[str, Playbook]:
+    merged = dict(_BUILTIN_PLAYBOOKS)
+    if playbooks_dir is not None:
+        from rove.playbooks.custom import load_custom_playbooks
+
+        merged.update(load_custom_playbooks(playbooks_dir))
+    return merged
 
 
-def get_playbook(name: str) -> Playbook:
+def list_playbooks(playbooks_dir: Path | None = None) -> list[Playbook]:
+    """返回全部可用只读排查剧本列表（指定目录时合并外部 JSON 剧本）。"""
+    return list(_merged_playbooks(playbooks_dir).values())
+
+
+def get_playbook(name: str, *, playbooks_dir: Path | None = None) -> Playbook:
     """按名称获取排查剧本（不区分大小写），未知名称抛出明确错误。"""
     key = name.strip().lower()
-    playbook = _BUILTIN_PLAYBOOKS.get(key)
+    available_map = _merged_playbooks(playbooks_dir)
+    playbook = available_map.get(key)
     if playbook is None:
-        available = ", ".join(sorted(_BUILTIN_PLAYBOOKS.keys()))
+        available = ", ".join(sorted(available_map.keys()))
         raise PlaybookError(f"未知的排查剧本：{name!r}（可用剧本：{available}）")
     return playbook
 

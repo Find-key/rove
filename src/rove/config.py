@@ -43,10 +43,12 @@ class RoveConfig(BaseModel):
     trace_dir: Path
     workspace: Path
     db_path: Path
+    playbooks_dir: Path | None = None
+    baseline_path: Path | None = None
 
     def masked_dict(self) -> dict[str, str | int]:
         """返回脱敏后的配置字典（ROVE_API_KEY 已遮蔽）。"""
-        return {
+        data: dict[str, str | int] = {
             "ROVE_BASE_URL": self.base_url,
             "ROVE_MODEL": self.model,
             "ROVE_API_KEY": mask_secret(self.api_key),
@@ -55,6 +57,11 @@ class RoveConfig(BaseModel):
             "ROVE_WORKSPACE": str(self.workspace),
             "ROVE_DB_PATH": str(self.db_path),
         }
+        if self.playbooks_dir is not None:
+            data["ROVE_PLAYBOOKS_DIR"] = str(self.playbooks_dir)
+        if self.baseline_path is not None:
+            data["ROVE_BASELINE_PATH"] = str(self.baseline_path)
+        return data
 
     def format_masked(self) -> str:
         """格式化脱敏后的配置文本，用于终端展示。"""
@@ -242,6 +249,20 @@ def load_config(
         errors,
     )
 
+    raw_playbooks_dir = merged.get("ROVE_PLAYBOOKS_DIR")
+    playbooks_dir = (
+        None
+        if raw_playbooks_dir is None
+        else _resolve_path(raw_playbooks_dir, base_dir, "ROVE_PLAYBOOKS_DIR", errors)
+    )
+
+    raw_baseline_path = merged.get("ROVE_BASELINE_PATH")
+    baseline_path = (
+        None
+        if raw_baseline_path is None
+        else _resolve_path(raw_baseline_path, base_dir, "ROVE_BASELINE_PATH", errors)
+    )
+
     if errors:
         raise ConfigError("\n".join(errors))
 
@@ -253,4 +274,6 @@ def load_config(
         trace_dir=trace_dir,
         workspace=workspace,
         db_path=db_path,
+        playbooks_dir=playbooks_dir,
+        baseline_path=baseline_path,
     )

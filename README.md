@@ -2,11 +2,11 @@
 
 面向安全调查与系统排查的按需运行 CLI Agent（Python `>= 3.12`）。
 
-当前推进 **Phase 6（Windows SOC 工程实用化）**（已完成 Task 6.1–6.3）：在 Phase 1–5 基础上新增流式分批入库、`--evtx-dir` 目录批量导入、CSV/TXT 离线 IOC 导入、零 Token 本地快查命令（`rove db stats` / `rove alerts list`）、LLM 429/5xx 指数退避重试、实时步骤进度（`stderr`）与 Token/耗时统计，以及本地只增 `triage_runs` 表支持的 `triage-batch --skip-triaged` 断点跳过（详见 [SPEC.md](./SPEC.md)）。
+当前推进 **Phase 6（Windows SOC 工程实用化）**（已完成 Task 6.1–6.4）：在 Phase 1–5 基础上新增流式分批入库、`--evtx-dir`、CSV/TXT IOC、零 Token 本地快查（`db stats` / `alerts list`）、LLM 429/5xx 指数退避重试、实时步骤进度与 Token/耗时统计、`triage_runs` 断点跳过、`rove repl --db` 交互追问（`/stats`、`/alert`）、外部自定义 JSON 剧本目录及按需挂载的只读 `check_baseline` 环境基线工具（详见 [SPEC.md](./SPEC.md)）。
 
 ## 核心安全边界
 
-- **默认只读、无 Shell**：提供 `list_dir`、`read_file`、`system_info` 以及 Windows 蓝队工具 `list_alerts`、`get_process_tree`、`query_events`、`lookup_ioc`、`decode_command`（纯静态解码，严禁 `exec`/`eval`/`subprocess`）、`get_host_timeline`、`correlate_lateral_movement`，严禁 `run_shell` 与处置写操作。
+- **默认只读、无 Shell**：提供 `list_dir`、`read_file`、`system_info` 以及 Windows 蓝队工具 `list_alerts`、`get_process_tree`、`query_events`、`lookup_ioc`、`decode_command`（纯静态解码，严禁 `exec`/`eval`/`subprocess`）、`get_host_timeline`、`correlate_lateral_movement`（配置基线时按需挂载只读 `check_baseline`），严禁 `run_shell` 与处置写操作。
 - **单一策略收口**：所有工具调用必经 `PolicyGuard`，统一执行只读拦截、`resolve() + is_relative_to()` 路径沙箱（阻断 `..` 与符号链接逃逸）、超时控制与超长截断。
 - **参数化查询与纯离线情报**：SQLite 查询一律使用 `?` 占位符且以只读模式打开（不开放自由 SQL）；`lookup_ioc` 仅查本地离线库，禁止外网请求；日志中 Windows 路径字符串不接触本机文件系统。
 - **防间接提示词注入**：工具输出与告警上下文统一包裹 `<tool_output name="..." trust="untrusted">...</tool_output>` 并中和正文伪造闭合标签；空结果与未命中强制附带范围说明。
@@ -37,6 +37,8 @@ cp .env.example .env
 | `ROVE_TRACE_DIR` | 否 | `./.rove/traces` | JSONL 轨迹目录 |
 | `ROVE_WORKSPACE` | 否 | 当前工作目录 | 只读文件工具允许访问的根目录 |
 | `ROVE_DB_PATH` | 否 | `./.rove/rove.db` | Phase 2 本地 SQLite 离线研判库路径 |
+| `ROVE_PLAYBOOKS_DIR` | 否 | 无 | 可选外部自定义 JSON 排查剧本目录 |
+| `ROVE_BASELINE_PATH` | 否 | 无 | 可选本地只读环境白名单基线 `baseline.json` 路径 |
 
 校验配置并确认密钥脱敏输出：
 
@@ -66,8 +68,8 @@ uv run rove triage <alert_id> [--db PATH] [--playbook alert_triage|auto|NAME] [-
 # 批量只读研判离线告警（支持聚类去重、自动路由、断点跳过、单条容错与 SOC 班次汇总报告）
 uv run rove triage-batch [--db PATH] [--severity SEV] [--host HOST] [--status open] [--limit 20] [--playbook auto|NAME] [--dedupe] [--skip-triaged] [--report-dir DIR] [--summary summary.md]
 
-# 进入多轮交互模式（支持 /exit、/reset、/trace）
-uv run rove repl [--workspace PATH]
+# 进入多轮交互取证模式（支持 /exit、/reset、/trace、/stats、/alert <id>）
+uv run rove repl [--workspace PATH] [--db PATH] [--playbook NAME|auto] [--playbooks-dir DIR] [--baseline baseline.json]
 
 # 列出与回放历史运行轨迹
 uv run rove trace list [--limit N]

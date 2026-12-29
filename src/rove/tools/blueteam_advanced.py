@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rove.storage.db import RoveDatabase, StorageError
 from rove.storage.timeline import correlate_lateral_movement, query_host_timeline
 from rove.tools.base import Tool, ToolContext, ToolOutput
+from rove.tools.baseline import CheckBaselineTool
 from rove.tools.registry import ToolRegistry
 
 
@@ -160,8 +162,15 @@ class CorrelateLateralMovementTool(Tool):
         return ToolOutput.success("\n".join(lines), data=res, truncated=res["truncated"])
 
 
-def register_advanced_blueteam_tools(registry: ToolRegistry, db: RoveDatabase) -> ToolRegistry:
-    """向 ToolRegistry 注册 Phase 5 进阶只读蓝队工具。"""
+def register_advanced_blueteam_tools(
+    registry: ToolRegistry,
+    db: RoveDatabase,
+    *,
+    baseline_path: Path | None = None,
+) -> ToolRegistry:
+    """向 ToolRegistry 注册 Phase 5/6 进阶只读蓝队工具（按需挂载 check_baseline）。"""
     registry.register(GetHostTimelineTool(db))
     registry.register(CorrelateLateralMovementTool(db))
+    if baseline_path is not None:
+        registry.register(CheckBaselineTool(baseline_path))
     return registry

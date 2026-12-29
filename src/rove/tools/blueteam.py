@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -280,17 +281,16 @@ class LookupIOCTool(Tool):
         return ToolOutput.success("\n".join(lines), data=res)
 
 
-def register_blueteam_tools(registry: ToolRegistry, db: RoveDatabase) -> ToolRegistry:
-    """向已有 ToolRegistry 注册 Phase 2/4/5 蓝队只读工具（含静态解码与横向关联）。"""
+def register_blueteam_tools(registry: ToolRegistry, db: RoveDatabase, *, baseline_path: Path | None = None) -> ToolRegistry:
+    """向已有 ToolRegistry 注册蓝队只读工具（含静态解码、横向关联与可选环境基线）。"""
     registry.register(ListAlertsTool(db))
     registry.register(GetProcessTreeTool(db))
     registry.register(QueryEventsTool(db))
     registry.register(LookupIOCTool(db))
     registry.register(DecodeCommandTool())
-    return register_advanced_blueteam_tools(registry, db)
+    return register_advanced_blueteam_tools(registry, db, baseline_path=baseline_path)
 
 
-def create_blueteam_registry(db: RoveDatabase) -> ToolRegistry:
-    """创建包含 Phase 1 默认工具与 Phase 2 蓝队工具的完整只读注册表。"""
-    registry = create_default_registry()
-    return register_blueteam_tools(registry, db)
+def create_blueteam_registry(db: RoveDatabase, *, baseline_path: Path | None = None) -> ToolRegistry:
+    """创建包含 Phase 1 默认工具与蓝队工具的完整只读注册表。"""
+    return register_blueteam_tools(create_default_registry(), db, baseline_path=baseline_path)

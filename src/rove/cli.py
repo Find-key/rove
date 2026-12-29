@@ -14,14 +14,14 @@ from rove.cli_blueteam import cmd_ingest, cmd_triage, register_blueteam_subparse
 from rove.cli_evals import cmd_eval_list, cmd_eval_run, register_eval_subparsers
 from rove.cli_inspect import cmd_alerts_list, cmd_db_stats, register_inspect_subparsers
 from rove.cli_ops import cmd_clean, cmd_trace_list, cmd_trace_show
+from rove.cli_repl import cmd_repl
 from rove.config import ConfigError, RoveConfig, load_config
-from rove.llm.base import LLMClient, LLMError, Message
+from rove.llm.base import LLMClient, LLMError
 from rove.playbooks import PlaybookError, build_playbook_system_prompt, get_playbook
 from rove.policy.guard import PolicyGuard
 from rove.storage import RoveDatabase
 from rove.tools.blueteam import create_blueteam_registry
 from rove.tools.builtins import create_default_registry
-from rove.trace.recorder import TraceError, format_trace_replay, load_trace_events
 
 
 def _create_llm_client(config: RoveConfig) -> LLMClient:
@@ -47,13 +47,23 @@ def _build_agent_loop(
     db_path: Path | None = None,
     force_blueteam: bool = False,
     playbook_name: str | None = None,
+    playbooks_dir: Path | None = None,
+    baseline_path: Path | None = None,
 ) -> AgentLoop:
-    """按需挂载蓝队工具与排查剧本，组装只读 AgentLoop。"""
+    """按需挂载蓝队工具、环境基线与排查剧本（含外部目录），组装只读 AgentLoop。"""
     effective_db = config.db_path if db_path is None else db_path
+    effective_pb_dir = config.playbooks_dir if playbooks_dir is None else playbooks_dir
+    effective_baseline = config.baseline_path if baseline_path is None else baseline_path
     use_blueteam = force_blueteam or db_path is not None or effective_db.is_file()
-    registry = create_blueteam_registry(RoveDatabase(effective_db)) if use_blueteam else create_default_registry()
+    registry = (
+        create_blueteam_registry(RoveDatabase(effective_db), baseline_path=effective_baseline)
+        if use_blueteam
+        else create_default_registry()
+    )
     system_prompt = (
-        build_playbook_system_prompt(DEFAULT_SYSTEM_PROMPT, get_playbook(playbook_name))
+        build_playbook_system_prompt(
+            DEFAULT_SYSTEM_PROMPT, get_playbook(playbook_name, playbooks_dir=effective_pb_dir)
+        )
         if playbook_name
         else DEFAULT_SYSTEM_PROMPT
     )
@@ -88,10 +98,16 @@ def _build_parser() -> argparse.ArgumentParser:
     ask_parser.add_argument("--workspace", default=None, help="覆盖只读工作区根目录。")
     ask_parser.add_argument("--db", default=None, help="指定离线研判 SQLite 数据库并启用蓝队工具。")
     ask_parser.add_argument("--playbook", default=None, help="指定只读排查剧本名称。")
+    ask_parser.add_argument("--playbooks-dir", default=None, help="覆盖外部自定义 JSON 剧本目录。")
+    ask_parser.add_argument("--baseline", default=None, help="覆盖本地环境基线 baseline.json 路径。")
 
     # repl 子命令
-    repl_parser = subparsers.add_parser("repl", help="进入多轮交互模式（支持 /exit、/reset、/trace）。")
+    repl_parser = subparsers.add_parser("repl", help="进入多轮交互模式（支持 /exit、/reset、/trace、/stats、/alert）。")
     repl_parser.add_argument("--workspace", default=None, help="覆盖只读工作区根目录。")
+    repl_parser.add_argument("--db", default=None, help="指定离线研判 SQLite 数据库并启用蓝队工具。")
+    repl_parser.add_argument("--playbook", default=None, help="指定默认排查剧本名称或 auto。")
+    repl_parser.add_argument("--playbooks-dir", default=None, help="覆盖外部自定义 JSON 剧本目录。")
+    repl_parser.add_argument("--baseline", default=None, help="覆盖本地环境基线 baseline.json 路径。")
 
     # trace 子命令
     trace_parser = subparsers.add_parser("trace", help="查看与回放历史运行轨迹。")
@@ -130,6 +146,8 @@ def _cmd_ask(
     workspace_arg: str | None,
     db_arg: str | None = None,
     playbook_arg: str | None = None,
+    playbooks_dir_arg: str | None = None,
+    baseline_arg: str | None = None,
 ) -> int:
     if max_steps_arg is not None and max_steps_arg <= 0:
         print("参数错误：--max-steps 必须为正整数（>= 1）。", file=sys.stderr)
@@ -138,9 +156,12 @@ def _cmd_ask(
         config = load_config()
         workspace = _resolve_workspace_override(config, workspace_arg)
         db_path = None if db_arg is None else resolve_db_path(db_arg)
+        pb_dir = None if playbooks_dir_arg is None else Path(playbooks_dir_arg).expanduser().resolve()
+        bl_path = None if baseline_arg is None else Path(baseline_arg).expanduser().resolve()
         step_limit = config.max_steps if max_steps_arg is None else max_steps_arg
         loop = _build_agent_loop(
-            config, workspace=workspace, max_steps=step_limit, db_path=db_path, playbook_name=playbook_arg
+            config, workspace=workspace, max_steps=step_limit, db_path=db_path,
+            playbook_name=playbook_arg, playbooks_dir=pb_dir, baseline_path=bl_path,
         )
         result = loop.run(prompt, on_event=make_stderr_progress_printer())
     except (ConfigError, PlaybookError, LLMError, ValueError) as exc:
@@ -154,60 +175,6 @@ def _cmd_ask(
     return 0
 
 
-def _cmd_repl(workspace_arg: str | None) -> int:
-    try:
-        config = load_config()
-        workspace = _resolve_workspace_override(config, workspace_arg)
-        loop = _build_agent_loop(config, workspace=workspace, max_steps=config.max_steps)
-    except (ConfigError, ValueError) as exc:
-        print(f"启动失败：{exc}", file=sys.stderr)
-        return 1
-
-    print("Rove REPL 已启动（输入 /exit 退出，/reset 清空上下文，/trace 查看最近轨迹）。")
-    history: list[Message] = []
-    last_run_id: str | None = None
-
-    while True:
-        try:
-            raw_line = input("rove> ")
-        except (EOFError, KeyboardInterrupt):
-            print()
-            return 0
-
-        line = raw_line.strip()
-        if not line:
-            continue
-        if line == "/exit":
-            return 0
-        if line == "/reset":
-            history = []
-            print("会话上下文已重置。")
-            continue
-        if line == "/trace" or line.startswith("/trace "):
-            target_id = line[6:].strip() or last_run_id
-            if not target_id:
-                print("当前会话尚无运行轨迹。")
-                continue
-            try:
-                events = load_trace_events(config.trace_dir, target_id)
-                print(format_trace_replay(events))
-            except TraceError as exc:
-                print(f"轨迹读取失败：{exc}", file=sys.stderr)
-            continue
-
-        try:
-            result = loop.run(line, history=history)
-        except LLMError as exc:
-            print(f"LLM 调用失败：{exc}", file=sys.stderr)
-            continue
-
-        history = result.messages
-        last_run_id = result.run_id
-        print(result.answer)
-        print(f"\nstopped_reason: {result.stopped_reason}")
-        print(f"run_id: {result.run_id}")
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     """运行 Rove CLI 并返回退出状态码。"""
     parser = _build_parser()
@@ -216,7 +183,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "config" and args.config_command == "check":
         return _cmd_config_check()
     if args.command == "ask":
-        return _cmd_ask(args.prompt, args.max_steps, args.workspace, args.db, args.playbook)
+        return _cmd_ask(
+            args.prompt, args.max_steps, args.workspace, args.db,
+            args.playbook, args.playbooks_dir, args.baseline,
+        )
     if args.command == "ingest":
         return cmd_ingest(args.events, args.alerts, args.iocs, args.db, args.evtx, args.evtx_dir)
     if args.command == "db" and args.db_command == "stats":
@@ -234,6 +204,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_steps_arg=args.max_steps,
             workspace_arg=args.workspace,
             report_arg=args.report,
+            playbooks_dir_arg=args.playbooks_dir,
+            baseline_arg=args.baseline,
             loop_builder=_build_agent_loop,
             workspace_resolver=_resolve_workspace_override,
         )
@@ -251,6 +223,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             summary_arg=args.summary,
             dedupe=args.dedupe,
             skip_triaged=args.skip_triaged,
+            playbooks_dir_arg=args.playbooks_dir,
+            baseline_arg=args.baseline,
             loop_builder=_build_agent_loop,
             workspace_resolver=_resolve_workspace_override,
         )
@@ -265,7 +239,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             llm_client_factory=_create_llm_client,
         )
     if args.command == "repl":
-        return _cmd_repl(args.workspace)
+        return cmd_repl(
+            args.workspace,
+            db_arg=args.db,
+            playbook_arg=args.playbook,
+            playbooks_dir_arg=args.playbooks_dir,
+            baseline_arg=args.baseline,
+            loop_builder=_build_agent_loop,
+            workspace_resolver=_resolve_workspace_override,
+        )
     if args.command == "trace" and args.trace_command == "list":
         return cmd_trace_list(args.limit)
     if args.command == "trace" and args.trace_command == "show":

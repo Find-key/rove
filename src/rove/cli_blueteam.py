@@ -69,6 +69,8 @@ def register_blueteam_subparsers(subparsers: argparse._SubParsersAction[argparse
     triage_parser.add_argument("--max-steps", type=int, default=None, help="覆盖最大工具调用轮数（正整数）。")
     triage_parser.add_argument("--workspace", default=None, help="覆盖只读工作区根目录。")
     triage_parser.add_argument("--report", default=None, help="导出标准化 SOC 研判报告路径（.md 或 .json）。")
+    triage_parser.add_argument("--playbooks-dir", default=None, help="覆盖外部自定义 JSON 剧本目录。")
+    triage_parser.add_argument("--baseline", default=None, help="覆盖本地环境基线 baseline.json 路径。")
 
 
 def _print_ingest_stats(label: str, stats: IngestStats) -> None:
@@ -118,6 +120,8 @@ def cmd_triage(
     max_steps_arg: int | None,
     workspace_arg: str | None,
     report_arg: str | None = None,
+    playbooks_dir_arg: str | None = None,
+    baseline_arg: str | None = None,
     loop_builder: LoopBuilder,
     workspace_resolver: Callable[[RoveConfig, str | None], Path],
 ) -> int:
@@ -129,13 +133,15 @@ def cmd_triage(
         config = load_config()
         workspace = workspace_resolver(config, workspace_arg)
         db_path = config.db_path if db_arg is None else resolve_db_path(db_arg)
+        pb_dir = config.playbooks_dir if playbooks_dir_arg is None else Path(playbooks_dir_arg).expanduser().resolve()
+        bl_path = config.baseline_path if baseline_arg is None else Path(baseline_arg).expanduser().resolve()
         if playbook_name.strip().lower() != "auto":
-            get_playbook(playbook_name)
+            get_playbook(playbook_name, playbooks_dir=pb_dir)
         alert = get_alert_by_id(RoveDatabase(db_path), alert_id)
         if alert is None:
             print(f"未找到指定告警：{alert_id}", file=sys.stderr)
             return 1
-        playbook, route = resolve_playbook_for_alert(playbook_name, alert)
+        playbook, route = resolve_playbook_for_alert(playbook_name, alert, playbooks_dir=pb_dir)
         step_limit = config.max_steps if max_steps_arg is None else max_steps_arg
         loop = loop_builder(
             config,
@@ -144,6 +150,8 @@ def cmd_triage(
             db_path=db_path,
             force_blueteam=True,
             playbook_name=playbook.name,
+            playbooks_dir=pb_dir,
+            baseline_path=bl_path,
         )
         result = loop.run(
             build_triage_prompt(alert, playbook),

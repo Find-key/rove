@@ -64,6 +64,8 @@ def register_batch_subparser(subparsers: argparse._SubParsersAction[argparse.Arg
     p.add_argument("--summary", default=None, help="导出班次汇总报告路径（.md 或 .json）。")
     p.add_argument("--dedupe", action="store_true", help="按主机与进程链/规则聚类去重后再研判。")
     p.add_argument("--skip-triaged", action="store_true", help="跳过本地 triage_runs 中已研判过的告警（断点续跑）。")
+    p.add_argument("--playbooks-dir", default=None, help="覆盖外部自定义 JSON 剧本目录。")
+    p.add_argument("--baseline", default=None, help="覆盖本地环境基线 baseline.json 路径。")
 
 
 def _format_batch_table(items: list[BatchTriageItem]) -> str:
@@ -95,6 +97,8 @@ def cmd_triage_batch(
     summary_arg: str | None,
     dedupe: bool,
     skip_triaged: bool = False,
+    playbooks_dir_arg: str | None = None,
+    baseline_arg: str | None = None,
     loop_builder: LoopBuilder,
     workspace_resolver: Callable[[RoveConfig, str | None], Path],
 ) -> int:
@@ -110,8 +114,10 @@ def cmd_triage_batch(
         config = load_config()
         workspace = workspace_resolver(config, workspace_arg)
         db_path = config.db_path if db_arg is None else resolve_db_path(db_arg)
+        pb_dir = config.playbooks_dir if playbooks_dir_arg is None else Path(playbooks_dir_arg).expanduser().resolve()
+        bl_path = config.baseline_path if baseline_arg is None else Path(baseline_arg).expanduser().resolve()
         if playbook_name.strip().lower() != "auto":
-            get_playbook(playbook_name)
+            get_playbook(playbook_name, playbooks_dir=pb_dir)
         db = RoveDatabase(db_path)
         query_res = query_alerts(db, severity=severity, host=host, status=status, limit=limit)
     except (ConfigError, PlaybookError, StorageError, ValueError) as exc:
@@ -177,16 +183,13 @@ def cmd_triage_batch(
         resolved_pb_name = playbook_name
         route_reason = ""
         try:
-            playbook, route = resolve_playbook_for_alert(playbook_name, alert)
+            playbook, route = resolve_playbook_for_alert(playbook_name, alert, playbooks_dir=pb_dir)
             resolved_pb_name = playbook.name
             route_reason = route.reason
             loop = loop_builder(
-                config,
-                workspace=workspace,
-                max_steps=step_limit,
-                db_path=db_path,
-                force_blueteam=True,
-                playbook_name=playbook.name,
+                config, workspace=workspace, max_steps=step_limit, db_path=db_path,
+                force_blueteam=True, playbook_name=playbook.name,
+                playbooks_dir=pb_dir, baseline_path=bl_path,
             )
             result = loop.run(
                 build_triage_prompt(alert, playbook),

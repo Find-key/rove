@@ -1,5 +1,6 @@
-"""Phase 2/5 轻量结构化只读排查剧本与自动路由模块。"""
+"""Phase 2/5/6 轻量结构化只读排查剧本、自定义加载与自动路由模块。"""
 
+from rove.playbooks.custom import load_custom_playbooks
 from rove.playbooks.loader import (
     Playbook,
     PlaybookError,
@@ -22,6 +23,7 @@ __all__ = [
     "build_triage_prompt",
     "get_playbook",
     "list_playbooks",
+    "load_custom_playbooks",
     "resolve_playbook_for_alert",
     "select_playbook",
 ]

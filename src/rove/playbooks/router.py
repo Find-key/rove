@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -209,14 +210,16 @@ def select_playbook(alert: Mapping[str, Any]) -> PlaybookRouteResult:
 def resolve_playbook_for_alert(
     playbook_name: str,
     alert: Mapping[str, Any],
+    *,
+    playbooks_dir: Path | None = None,
 ) -> tuple[Playbook, PlaybookRouteResult]:
-    """解析显式剧本名称或 auto 自动路由结果。"""
+    """解析显式剧本名称或 auto 自动路由结果（支持合并外部剧本目录）。"""
     key = playbook_name.strip().lower()
     if key == "auto":
         route = select_playbook(alert)
-        return get_playbook(route.playbook_name), route
+        return get_playbook(route.playbook_name, playbooks_dir=playbooks_dir), route
 
-    playbook = get_playbook(playbook_name)
+    playbook = get_playbook(playbook_name, playbooks_dir=playbooks_dir)
     route = PlaybookRouteResult(
         playbook_name=playbook.name,
         reason="显式指定排查剧本",

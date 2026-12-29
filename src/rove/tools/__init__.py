@@ -1,6 +1,12 @@
 """Rove Phase 1 工具契约、注册表与内置只读工具。"""
 
 from rove.tools.base import Tool, ToolContext, ToolOutput
+from rove.tools.baseline import (
+    CheckBaselineInput,
+    CheckBaselineTool,
+    EnvironmentBaseline,
+    load_baseline,
+)
 from rove.tools.blueteam import (
     GetProcessTreeInput,
     GetProcessTreeTool,
@@ -33,10 +39,13 @@ from rove.tools.decode import DecodeCommandInput, DecodeCommandTool
 from rove.tools.registry import ToolRegistrationError, ToolRegistry
 
 __all__ = [
+    "CheckBaselineInput",
+    "CheckBaselineTool",
     "CorrelateLateralMovementInput",
     "CorrelateLateralMovementTool",
     "DecodeCommandInput",
     "DecodeCommandTool",
+    "EnvironmentBaseline",
     "GetHostTimelineInput",
     "GetHostTimelineTool",
     "GetProcessTreeInput",
@@ -60,6 +69,7 @@ __all__ = [
     "ToolRegistry",
     "create_blueteam_registry",
     "create_default_registry",
+    "load_baseline",
     "register_advanced_blueteam_tools",
     "register_blueteam_tools",
 ]
