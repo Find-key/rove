@@ -11,12 +11,12 @@
 - **严格隔离外部 SDK**：除 `llm/openai_compat.py` 外，禁止其他模块 import `openai`。
 - **禁止自由 SQL 与 SQL 拼接**：数据库查询必须严格使用参数化占位符（`?`），严禁暴露执行任意 SQL 的工具。
 - **禁止离线研判发起外网 IOC 请求**：`lookup_ioc` 仅查询本地离线库，不得在工具中发起外网请求。
-- **阶段范围边界**：当前已进入 Phase 5（Windows SOC 实战进阶），允许按原子任务扩展 `playbooks/`、`storage/`（含单文件隔离的 `storage/evtx_reader.py` 与 `storage/timeline.py`）、`tools/`（含纯静态只读 `decode_command` 与 `tools/blueteam_advanced.py`）、`reports/`、`evals/` 及批量研判 CLI；仍禁止提前创建 `mcp/`、Linux 日志适配或任何主机写操作/处置动作。
+- **阶段范围边界**：当前已进入 Phase 6（Windows SOC 工程实用化），允许按原子任务扩展 `storage/`（含只增 `triage_runs` 记录表与流式入库）、`llm/`（限流退避重试）、`agent/`（步骤回调与 Token 统计）、`playbooks/`（外部 JSON 剧本）、`tools/`（含只读 `check_baseline`）、`reports/`、`evals/` 及 `cli*`；仍禁止提前创建 `mcp/`、Linux 日志适配或任何主机写操作/处置动作。
 
 ## 2. 编码与跨平台规范
 
 - Python `>= 3.12`，所有公共函数与数据模型使用现代类型注解（`list[str]`、`str | None`），数据契约使用 `pydantic` v2。
-- 最小依赖原则：现有依赖为 `openai`、`pydantic`、`evtx`（严格隔离在 `storage/evtx_reader.py` 单模块）与开发依赖 `pytest`；Phase 5 保持零新增第三方依赖，引入新包前必须先说明理由并征得确认。
+- 最小依赖原则：现有依赖为 `openai`、`pydantic`、`evtx`（严格隔离在 `storage/evtx_reader.py` 单模块）与开发依赖 `pytest`；Phase 6 保持零新增第三方依赖，引入新包前必须先说明理由并征得确认。
 - 本地路径一律使用 `pathlib.Path`，目录边界判定一律使用 `resolve()` + `is_relative_to()`。
 - 所有文本文件与 JSONL 读写一律显式指定 `encoding="utf-8"`。
 - 全局代码注释与文档字符串（docstring）统一使用中文（保留标识符、类型注解、参数名及 `# type: ignore` 等工具指令的英文语法）。

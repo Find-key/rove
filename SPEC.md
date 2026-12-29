@@ -1,4 +1,4 @@
-# Rove Specification — Phase 1–5 (Windows EDR & SOC)
+# Rove Specification — Phase 1–6 (Windows EDR & SOC)
 
 > 更新时间：2026-12  
 > 开发环境：WSL (Linux 文件系统内) 为主，代码保持 Linux / Windows 跨平台兼容
@@ -12,6 +12,7 @@
 - **Phase 3（已完成）**：构建 **离线研判评测集 (`evals/`)**，量化评估告警证据链完整性、工具调用链、间接提示词注入防御、沙箱拦截与 `max_steps` 熔断行为。
 - **Phase 4（已完成）**：聚焦 **Windows 终端 EDR & SOC 告警研判专项增强**（高频取证字段、多告警源兼容、只读静态命令解码、细分剧本与 SOC 工单报告导出、含误报 FP 的评测集扩充，以及隔离单文件的原生 `.evtx` 导入）。Linux 终端日志适配明确暂缓至后续远期阶段。
 - **Phase 5（已完成）**：聚焦 **Windows SOC 实战进阶**（自动剧本路由、`lateral_movement` 剧本、主机时间线与横向移动关联工具、`rove triage-batch` 批量研判与 SOC 班次汇总报告，以及评测集扩充至 `>= 12` 条）。
+- **Phase 6（当前推进阶段）**：聚焦 **Windows SOC 工程实用化（v1.0）**（流式分批导入与 `--evtx-dir`、CSV/TXT IOC、`rove db stats` / `rove alerts list` 零 Token 快查、实时步骤进度与 Token/耗时统计、API 限流退避重试、本地 `triage_runs` 断点跳过、`rove repl --db` 交互追问、外部剧本与本地 `baseline.json` 环境白名单）。
 - **设计要求**：核心模块保持领域无关，新能力均通过契约与扩展点挂载，不破坏既有底座。
 
 ---
@@ -326,9 +327,49 @@
 
 ---
 
-## 11. 后续远期边界说明（Phase 5 不包含）
+## 11. Phase 6 规格（Windows SOC 工程实用化）
 
-以下能力不在 Phase 5 范围内，后续视需要单独规划：
+### 11.1 目标与安全边界
+- 面向真实一线 Windows SOC 与应急响应现场，提升大数据量导入、成本/进度可观测性、API 韧性、人机协同追问与环境降噪能力。
+- Phase 6 保持 **零新增第三方依赖**（继续仅使用标准库、`pydantic` v2、隔离在 `llm/openai_compat.py` 的 `openai` 以及隔离在 `storage/evtx_reader.py` 的 `evtx`）。
+- 严格保持只读宿主机红线：不触碰宿主机进程、文件系统（工作区外）或网络配置；不引入任何主机处置写操作。
+- 允许在本地离线 SQLite 中新增 Rove 专属只增表 `triage_runs`（仅用于 `--skip-triaged` 防止重复研判烧 Token，绝不修改原始 `events` / `alerts` / `iocs`）。
+- 所有新增工具/命令继续严守 `PolicyGuard` 统一收口、只读 URI 查询（`?mode=ro`）、参数化 SQL（`?`）、目录边界 `resolve() + is_relative_to()` 与明文 `ROVE_API_KEY` 脱敏。
+
+### 11.2 流式批量导入与零 Token 本地快查
+- `rove ingest` 扩展 `--evtx-dir <DIR>`（遍历目录下 `.evtx` 文件），并将 `ingest_events` / `ingest_evtx` 改为分批流式事务写入（默认每批 2000 条，降低大文件内存峰值）。
+- `ingest_iocs` 扩展支持 `.csv` 与纯文本 `.txt`（每行一个 IP/域名/哈希/URL）。
+- 新增零 Token 本地快查命令（不要求配置 `ROVE_API_KEY`）：
+  1. `rove db stats [--db PATH]`：输出主机数、事件/告警/IOC 总量、时间跨度、Top EventID 与告警级别分布。
+  2. `rove alerts list [--db PATH] [--severity SEV] [--host HOST] [--status STATUS] [--limit N]`：本地筛选预览告警，确认目标后再调用模型。
+
+### 11.3 可观测性、API 韧性与断点续跑
+- `OpenAICompatClient` 对 `429` / `5xx` / 网络超时增加有限次指数退避重试（可配置重试次数），报错信息继续执行明文 API Key 脱敏。
+- `AgentLoop` 累计汇总 `prompt_tokens` / `completion_tokens` / `total_tokens` 与耗时，并支持可选步骤事件回调；CLI（`ask` / `triage` / `triage-batch`）实时输出简洁步骤进度并在结尾展示 Token 与耗时。
+- 本地 SQLite 新增 `triage_runs` 表记录已完成研判（`alert_id`、`run_id`、`verdict`、`playbook`、`finished_at`）；`rove triage-batch` 新增 `--skip-triaged` 自动跳过已研判告警。
+
+### 11.4 交互追问与团队环境基线
+- `rove repl` 支持 `--db PATH` 与 `--playbook NAME`，内置 `/alert <id>`（加载指定告警上下文）与 `/stats`（查看库内概况）。
+- 支持通过配置或参数加载外部自定义剧本目录（JSON 剧本定义）与本地只读环境基线文件（`baseline.json`：合法运维账号、跳板机 IP、受信任签名机构），并新增只读工具 `check_baseline`（`read_only=True`、`path_fields=()`）辅助识别真实环境良性误报。
+
+### 11.5 Phase 6 分步任务与验收标准
+- **Task 6.1**：更新 `SPEC.md` 与 `AGENTS.md`，固化 Phase 6 规格与安全边界（当前）。
+- **Task 6.2**：流式分批入库 + `--evtx-dir` + CSV/TXT IOC 导入 + `rove db stats` / `rove alerts list` 零 Token 快查及单测。
+- **Task 6.3**：`OpenAICompatClient` 指数退避重试 + `AgentLoop` 实时步骤进度与 Token 统计 + `triage_runs` 表与 `triage-batch --skip-triaged` 及单测。
+- **Task 6.4**：`rove repl --db` 交互追问（`/alert`、`/stats`）+ 外部自定义剧本与 `baseline.json` / `check_baseline` 工具及单测。
+- **Task 6.5**：端到端离线回归验收、CI 门禁验证与 `README.md` / `SPEC.md` 同步。
+
+**Phase 6 验收标准**：
+1. 零新增第三方依赖，`pyproject.toml` 与 `uv.lock` 保持不变。
+2. `uv run pytest` 全量离线通过，AST 红线守卫持续有效。
+3. `uv run rove eval run --mode mock` 全绿（`12/12` 或以上）。
+4. 大批量流式入库、零 Token 快查、退避重试、`--skip-triaged`、`repl --db` 及 `check_baseline` 均有完整离线单测且不泄露明文密钥。
+
+---
+
+## 12. 后续远期边界说明（Phase 6 不包含）
+
+以下能力不在 Phase 6 范围内，后续视需要单独规划：
 - Linux 终端日志归一化适配（auditd / auth.log / journald）。
 - `mcp/` 客户端接入与外部工具协议适配。
 - 主机写操作、进程终止、文件隔离等处置动作及常驻监听/调度服务。
